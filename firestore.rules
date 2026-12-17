@@ -63,7 +63,13 @@ service cloud.firestore {
             && str(d, 'desc', 1000) && str(d, 'loc', 200)
             && (!('kind' in d) || d.kind in ['must', 'free'])
             && (!('items' in d) || (d.items is list && d.items.size() <= 50))
-            && (!('rem' in d) || (d.rem is list && d.rem.size() <= 5));
+            && (!('rem' in d) || (d.rem is list && d.rem.size() <= 5))
+            && (!('rep' in d) || d.rep == null || (d.rep is map
+              && d.rep.keys().hasOnly(['every', 'days'])
+              && d.rep.every in ['day', 'week', '2week', 'month']
+              && (!('days' in d.rep) || (d.rep.days is list && d.rep.days.size() <= 7))))
+            && (!('rot' in d) || d.rot == null || d.rot is bool)
+            && str(d, 'ser', 40);
         }
         allow read: if isMember(h);
         allow create: if isMember(h) && request.resource.data.from == uid() && validQuest(request.resource.data);

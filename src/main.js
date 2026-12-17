@@ -49,6 +49,7 @@ function localStore(hh) {
     },
     subscribe(f) { cb = f; emit(); },
     add(kind, obj) { const d = read(); d[kind].push({ id: uid(), ...obj }); write(d); },
+    put(kind, id, obj) { const d = read(); if (!d[kind].some(o => o.id === id)) d[kind].push({ id, ...obj }); write(d); },
     update(kind, id, patch) { const d = read(); const x = d[kind].find(o => o.id === id); if (x) Object.assign(x, patch); write(d); },
     remove(kind, id) { const d = read(); d[kind] = d[kind].filter(o => o.id !== id); write(d); },
     setName(name) { const d = read(); d.meta.names[me] = name; write(d); },
@@ -85,6 +86,8 @@ async function firebaseStore(hh) {
       fs.onSnapshot(root, s => { d.meta = s.data() || {}; push(); }, () => kicked());
     },
     add(kind, obj) { return fs.setDoc(fs.doc(col(kind), uid()), obj); },
+    // Deterministiskt id: finns det redan (partnern hann först) nekar rules ändring av from → ignorera.
+    put(kind, id, obj) { return fs.setDoc(fs.doc(col(kind), id), obj).catch(() => {}); },
     update(kind, id, patch) { return fs.updateDoc(fs.doc(col(kind), id), patch); },
     remove(kind, id) { return fs.deleteDoc(fs.doc(col(kind), id)); },
     setName(name) { return fs.updateDoc(root, { ['names.' + me]: name }); },
@@ -244,6 +247,41 @@ function render() {
     </nav>`;
 }
 
+// ---------- Återkommande ----------
+const REPS = { day: 'Varje dag', week: 'Varje vecka', '2week': 'Varannan vecka', month: 'Varje månad' };
+const DAYS = ['Sön', 'Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör'];
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const today = () => ymd(new Date());
+function nextDue(due, rep) {
+  const [y, m, dd] = due.split('-').map(Number), d = new Date(y, m - 1, dd);
+  const days = rep.days?.length ? rep.days : null;
+  if (rep.every === 'day') d.setDate(d.getDate() + 1);
+  else if (rep.every === 'month') { const t = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + 1); d.setDate(Math.min(t, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); }
+  else if (!days) d.setDate(d.getDate() + (rep.every === '2week' ? 14 : 7));
+  else {
+    const wd = d.getDay(), mon = x => (x + 6) % 7; // måndag först
+    const later = days.filter(x => mon(x) > mon(wd)).sort((a, b) => mon(a) - mon(b))[0];
+    if (later != null) d.setDate(d.getDate() + mon(later) - mon(wd));
+    else { const first = [...days].sort((a, b) => mon(a) - mon(b))[0]; d.setDate(d.getDate() + 7 - mon(wd) + mon(first) + (rep.every === '2week' ? 7 : 0)); }
+  }
+  return ymd(d);
+}
+// Skapa nästa förekomst när en återkommande blir klar. Id {serie}-{due} → ingen dubblett om båda klickar.
+function spawnNext(q) {
+  if (!q.rep || !q.due) return;
+  const due = nextDue(q.due, q.rep), ser = q.ser || q.id;
+  const to = q.rot && q.to !== 'both' ? (q.to === me() ? partnerId() : me()) || q.to : q.to;
+  const n = { title: q.title, cat: q.cat || 'hem', reward: q.reward || 1, kind: q.kind || 'must', to, due, rep: q.rep, ser,
+    from: me(), done: false, created: Date.now() };
+  for (const k of ['desc', 'loc', 'list']) if (q[k]) n[k] = q[k];
+  if (q.rot) n.rot = true;
+  if (q.items) n.items = q.items.map(i => ({ ...i, d: false }));
+  const rem = (q.rem || []).filter(r => r.h).map(r => ({ ...r, at: deadline(due) - r.h * 36e5 }));
+  if (rem.length) n.rem = rem;
+  store.put('quests', `${ser}-${due}`, n);
+}
+const repLabel = r => (REPS[r.every] || '') + (r.days?.length ? ' ' + [...r.days].sort((a, b) => (a + 6) % 7 - (b + 6) % 7).map(x => DAYS[x]).join(' ') : '');
+
 function questCard(q) {
   const cat = CATS[q.cat] || CATS.hem;
   const from = nameOf(q.from);
@@ -252,6 +290,7 @@ function questCard(q) {
   const toLbl = q.to === 'both' ? 'Båda' : q.to === me() ? 'Mig' : nameOf(q.to);
   const loc = q.loc ? `<span>📍 <a target="_blank" rel="noopener" href="https://maps.google.com/?q=${encodeURIComponent(q.loc)}">${esc(q.loc)}</a></span>` : '';
   const due = q.due ? `<span>⏱ ${esc(q.due)}</span>` : '';
+  const repl = q.rep ? `<span>🔁 ${esc(repLabel(q.rep))}${q.rot ? ' · turas om' : ''}</span>` : '';
   const r = !q.done && q.rem?.find(r => r.at > Date.now());
   const rem = r ? `<span>⏰ ${new Date(r.at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })}${r.to !== me() ? ' → ' + esc(nameOf(r.to)) : ''}</span>` : '';
   return `
@@ -266,7 +305,7 @@ function questCard(q) {
       <p class="desc">Till: ${esc(toLbl)} · ${isFree(q) ? '<span class="kind free">Om du hinner</span>' : '<span class="kind must">Måste</span>'}</p>
       <p class="appr"><span class="p">+${'♥'.repeat(Math.min(pts(q), 5))}</span> ${esc(from)} kommer uppskatta detta</p>
       ${q.desc ? `<p class="desc">${esc(q.desc)}</p>` : ''}
-      ${loc || due || rem ? `<div class="meta">${loc}${due}${rem}</div>` : ''}
+      ${loc || due || rem || repl ? `<div class="meta">${loc}${due}${repl}${rem}</div>` : ''}
       ${q.list || q.items?.length ? itemList(q) : ''}
       <div class="actions">
         <button class="btn ghost" data-act="comments" data-id="${q.id}">💬 ${commentsOf(q.id).length}${unread(q.id) ? ` <span class="unread">${unread(q.id)}</span>` : ''}</button>
@@ -431,6 +470,10 @@ function questForm(q = {}) {
       <div><label>Senast</label><input type="date" name="due" value="${esc(q.due)}"></div>
       <div><label>Belöning</label>${chips('reward', [[1, '♥'], [2, '♥♥'], [3, '♥♥♥']], q.reward || 1)}</div>
     </div>
+    <label>Återkommande</label>${chips('every', [['', 'Nej'], ...Object.entries(REPS)], q.rep?.every || '')}
+    <div class="chips days">${[1, 2, 3, 4, 5, 6, 0].map(x => `<label class="day"><input type="checkbox" name="days" value="${x}" ${q.rep?.days?.includes(x) ? 'checked' : ''}>${DAYS[x]}</label>`).join('')}</div>
+    <p class="small hint">Dagar gäller veckovis. Inget datum = startar idag.</p>
+    ${pid ? `<label class="day"><input type="checkbox" name="rot" ${q.rot ? 'checked' : ''}> Turas om (byt mottagare varje gång)</label>` : ''}
     <label>Plats (valfritt)</label><input name="loc" placeholder="ICA Maxi, Drottninggatan…" value="${esc(q.loc)}">
     <label>Påminnelse (valfritt)</label>
     <div class="row">
@@ -440,6 +483,13 @@ function questForm(q = {}) {
     ${pid ? chips('remto', [['me', 'Påminn mig'], ['partner', 'Påminn ' + esc(nameOf(pid))]], r0 && r0.to !== me() ? 'partner' : 'me') : ''}
   `, f => {
     const o = Object.fromEntries(f);
+    const days = f.getAll('days').map(Number);
+    delete o.days; delete o.every;
+    if (f.get('every')) {
+      o.rep = { every: f.get('every'), ...(days.length && /week/.test(f.get('every')) ? { days } : {}) };
+      o.due ||= today();
+      o.rot = o.rot === 'on';
+    } else { delete o.rot; if (q.rep) { o.rep = null; o.rot = null; } }
     const remTo = o.remto === 'partner' ? pid : me();
     const h = +o.remh || 0;
     if (h && !o.due) { toast('Välj ett datum för "före deadline"'); return false; }
@@ -496,7 +546,7 @@ document.addEventListener('click', e => {
   const q = data.quests.find(x => x.id === id), w = data.wishes.find(x => x.id === id);
   switch (t.dataset.act) {
     case 'new': return tab === 'wishes' ? wishForm() : questForm();
-    case 'done': store.update('quests', id, { done: true, doneAt: Date.now() }); return missionPassed(q);
+    case 'done': store.update('quests', id, { done: true, doneAt: Date.now() }); spawnNext(q); return missionPassed(q);
     case 'undo': return store.update('quests', id, { done: false, doneAt: null });
     case 'edit': return questForm(q);
     case 'need': return itemForm();
