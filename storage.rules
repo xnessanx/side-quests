@@ -1,0 +1,15 @@
+rules_version = '2';
+// A5: bara hushållets medlemmar läser/skriver dess bilder. Endast bilder < 1 MB.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /households/{h}/img/{file} {
+      function isMember() {
+        return request.auth != null
+          && request.auth.uid in firestore.get(/databases/(default)/documents/households/$(h)).data.members;
+      }
+      allow read, delete: if isMember();
+      allow create, update: if isMember() && file.matches('[A-Za-z0-9_-]{1,40}[.]jpg')
+        && request.resource.size < 1024 * 1024 && request.resource.contentType.matches('image/.*');
+    }
+  }
+}

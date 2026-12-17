@@ -12,7 +12,8 @@ const create = () => setDoc(hh('a'), { members: ['a'], names: { a: 'Anna' }, loc
 const join = u => updateDoc(hh(u), { members: arrayUnion(u), ['names.' + u]: 'Bo' });
 
 before(async () => {
-  env = await initializeTestEnvironment({ projectId: 'sq-test', firestore: { rules: readFileSync('firestore.rules', 'utf8') } });
+  env = await initializeTestEnvironment({ projectId: 'sq-test', firestore: { rules: readFileSync('firestore.rules', 'utf8') },
+    storage: { rules: readFileSync('storage.rules', 'utf8') } });
 });
 after(() => env.cleanup());
 beforeEach(() => env.clearFirestore());
@@ -161,4 +162,31 @@ test('mallar: medlem skapar i eget namn, hasOnly, medlem raderar', async () => {
   await assertFails(updateDoc(ref('a', 't1'), { title: 'X' }));
   await assertSucceeds(getDoc(ref('b', 't1')));
   await assertSucceeds(deleteDoc(ref('b', 't1')));
+});
+
+test('bilder: img/doneImg måste vara sökväg i hushållet', async () => {
+  await create(); await join('b');
+  const ref = (u, id) => doc(db(u), 'households', HH, 'quests', id);
+  const q = { title: 'Foto', from: 'a', to: 'b', done: false };
+  await assertSucceeds(setDoc(ref('a', 'i1'), { ...q, img: `households/${HH}/img/abc123.jpg` }));
+  await assertFails(setDoc(ref('a', 'i2'), { ...q, img: 'households/ANNAT1234567/img/abc.jpg' }));
+  await assertFails(setDoc(ref('a', 'i3'), { ...q, img: 'https://evil.example/x.jpg' }));
+  await assertSucceeds(updateDoc(ref('b', 'i1'), { done: true, doneImg: `households/${HH}/img/d_1-x.jpg` }));
+  await assertFails(updateDoc(ref('b', 'i1'), { doneImg: `households/${HH}/img/../x.jpg` }));
+  await assertSucceeds(updateDoc(ref('b', 'i1'), { doneImg: null, img: null }));
+});
+
+test('storage: bara medlem, bara bild < 1 MB', async () => {
+  await create(); await join('b');
+  const st = u => (u ? env.authenticatedContext(u) : env.unauthenticatedContext()).storage();
+  const p = `households/${HH}/img/abc.jpg`, jpg = { contentType: 'image/jpeg' };
+  await assertSucceeds(st('a').ref(p).put(new Uint8Array(10), jpg));
+  await assertSucceeds(st('b').ref(p).getMetadata());
+  await assertFails(st('x').ref(p).getMetadata());
+  await assertFails(st(null).ref(p).getMetadata());
+  await assertFails(st('x').ref(`households/${HH}/img/x.jpg`).put(new Uint8Array(10), jpg));
+  await assertFails(st('a').ref(`households/${HH}/img/t.txt`).put(new Uint8Array(10), { contentType: 'text/plain' }));
+  await assertFails(st('a').ref(`households/${HH}/img/big.jpg`).put(new Uint8Array(1024 * 1024 + 1), jpg));
+  await assertFails(st('x').ref(p).delete());
+  await assertSucceeds(st('b').ref(p).delete());
 });

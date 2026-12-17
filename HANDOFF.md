@@ -20,14 +20,15 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Fas 1 klar: Vite, PWA, Netlify, anonym auth, hushåll, rules, rules-tester.
 - Fas 2 klar (PR #2, #4–#8): mottagare Mig/Partner/Båda, typ Måste/Om du hinner, kategori Hämta/lämna, inköpslista, kommentarer, påminnelser, push (FCM + `functions/`).
 - Push är **inte deployad**: kräver VAPID-nyckel (`VITE_FIREBASE_VAPID_KEY`), Blaze-plan och `firebase deploy --only firestore,functions` (se README).
-- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13).
-- **Nästa: A5** (bilder, kräver Firebase Storage).
+- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13), **A5** (PR #14).
+- Storage är **inte deployad**: aktivera Storage i konsolen + `firebase deploy --only storage` (se README).
+- **Nästa: A6** (belöningar, streak, vecka).
 
 ## Struktur
-- `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`).
+- `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`, A5: `uploadImg(hh, blob)→path`, `imgUrl(path)` (cachad download-URL), `delImg(path)`, `shrink(file)`).
 - `public/`: `_headers` (CSP utan unsafe-inline → **inga `style=""`-attribut**, använd CSS-klasser), `manifest.webmanifest`, `sw.js` (nätverk först, push, notificationclick), `icon.svg`.
-- `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `tests/rules.test.mjs`, `functions/index.js` (onQuestCreated, onQuestDone, onComment, reminders var 5:e min).
-- Kommandon: `npm run build`, `npm run test:rules` (emulator; firebase-tools låst till v14 p.g.a. Java 21), `node --check functions/index.js`.
+- `firestore.rules`, `storage.rules`, `firestore.indexes.json`, `firebase.json`, `tests/rules.test.mjs`, `functions/index.js` (onQuestCreated, onQuestDone, onComment, reminders var 5:e min).
+- Kommandon: `npm run build`, `npm run test:rules` (emulator firestore+storage; firebase-tools låst till v14 p.g.a. Java 21), `node --check functions/index.js`.
 
 ### main.js – viktiga delar
 - `data = { quests, wishes, comments, templates, purchases, meta }`. `store` = `localStore` (demo) eller `firebaseStore` (moln) med `enter, subscribe, add, put, update, remove, setName, setLocked, removeMember, setBought`. Ny samling → lägg i båda stores (default i `read()`, och i subscribe-loopen `['quests','wishes','comments','templates']`).
@@ -44,6 +45,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
   - Även `rep?:{every:'day'|'week'|'2week'|'month', days?:[0-6]}`, `rot?:bool`, `ser?:string` (A2).
   - `status?:'new'|'taken'`, `takenBy?:uid|null`, `prop?:{due,by}|null` (A3). Rules: `ownMoves` = takenBy/prop.by får bara sättas till egen uid.
   - `to` = uid eller `'both'`. `kind` = `'must'|'free'`. `items` max 50, `rem` max 5. `remSent` skrivs av Cloud Function.
+  - `img?`, `doneImg?` = Storage-sökväg `households/{h}/img/{id}.jpg` eller null (A5, regex i `imgPath`).
   - `validQuest` har ingen `hasOnly` → nya fält ok, men lägg till validering för dem.
 - `households/{h}/comments/{id}`: `{ q, by, text, at }` (hasOnly, by == uid, 1–500 tecken, ingen update, medlem får radera).
 - `households/{h}/tokens/{uid}`: `{ token, at }` (bara ägaren).
@@ -100,11 +102,17 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - `households/{h}/templates/{id}`: `{ title, cat, kind, reward, items?, by }`. Rules + tester. "Spara som mall" från uppdrag, välj mall överst i `questForm`.
 </details>
 
-### A5. Bilder (Fas 3)
+### A5. Bilder ✅ KLAR
+- Gjort: fil-input i `questForm` (bara moln, annars hint) + "Ta bort nuvarande bild". 📷-knapp bredvid ✓ Klart (`<label>` med dold `input[data-doneimg]`, global `change`-lyssnare) → klart med `doneImg`. Kort visar `.imgs > figure.qimg > img[data-img]`, `showImgs()` sätter `src` efter `render()`. Ta bort/ändra/ångra raderar filen. Återkommande kopierar inte bild.
+- `storage.rules`: medlem via `firestore.get`, filnamn `[A-Za-z0-9_-]{1,40}.jpg`, `image/*`, < 1 MB. Tester för båda.
+
+<details><summary>Ursprunglig plan</summary>
+
 - Firebase Storage: `households/{h}/img/{id}.jpg`. Komprimera på klienten (canvas → JPEG, max 1280 px, kvalitet ~0,7, < 300 kB).
 - Kräver `storage.rules` (bara medlem – kolla via `firestore.get`, endast `image/*`, < 1 MB) och post i `firebase.json`. CSP: connect-src täcker `*.googleapis.com`, img-src har `https:`.
 - Fält: `img` (vid skapande), `doneImg` (vid klart). Ta bort filer när uppdraget tas bort.
 - Demoläge: visa "kräver molnläge".
+</details>
 
 ### A6. Belöningar, streak, vecka (Fas 4)
 - `households/{h}/rewards/{id}`: `{ title, cost, by }` (butik). `households/{h}/redeemed/{id}`: `{ reward, by, at, cost }`.
