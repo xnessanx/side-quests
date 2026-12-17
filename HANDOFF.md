@@ -1,58 +1,138 @@
-# Side Quests – överlämning
+# Side Quests – överlämning (klistra in i ny chatt)
 
 Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv, partnern eller båda, kommenterar, sätter påminnelser. Inga roller.
 
 ## Arbetssätt
-- Kortfattat: kod + en rad sammanfattning per steg. Svara på svenska.
-- Läs bara filer som behövs. Riktade ändringar (Edit), skriv inte om hela filer.
-- Ett steg i taget, vänta på "kör". Bygg/testa när ett steg är klart. Inga subagents.
-- Git: branch `ccr-78fde105-2rrn7g` i `xnessanx/claude`, PR mot `main`.
+- Spara tokens men arbeta kontinuerligt. Svara på svenska, kortfattat: kod + en rad sammanfattning per steg.
+- Läs bara filer som behövs. Riktade ändringar (Edit), skriv inte om hela filer. Inga subagents.
+- Fullmakt att köra alla steg utan att fråga. Varje steg = en PR mot `main` som du mergar själv när `npm run build` och `npm run test:rules` är gröna:
+  `gh api -X PUT repos/xnessanx/side-quests/pulls/N/merge -f merge_method=squash`
+- Säg till användaren när appen fått mer funktionalitet (kort statuslista) så hen kan testa.
+- Git: repo `xnessanx/side-quests`, klonat i `/home/user/side-quests`, branch `ccr-78fde105-2rrn7g`. Commit- och PR-footer enligt systemets attribution-reminder.
+- **Efter varje merge:** `git fetch && git reset --hard origin/main && git push -f origin HEAD:ccr-78fde105-2rrn7g`. Annars ligger gamla commits kvar på remote och nästa PR blir fel (det hände med PR #3).
+- Röktesta i demoläge med Playwright: `npx vite preview --port 4173`, fyll `#su-name`, klicka `[data-setup=create]`. Demo = localStorage, ingen Firebase.
+- Repot `xnessanx/claude` är inte relevant.
 
 ## Status
-- **Fas 1 klar** (PR #4 mergad, PR #5 öppen): Vite-projekt, env-config, PWA, Netlify-headers, anonym auth, hushåll, Firestore rules, rules-tester.
-- Fas 2 klar (PR #2, #4–#8): mottagare, typ Måste/Om du hinner, inköpslista, kommentarer, påminnelser, push (functions/ – deploy enligt README).
-- **Nästa: Fas 3.**
+- Fas 1 klar: Vite, PWA, Netlify, anonym auth, hushåll, rules, rules-tester.
+- Fas 2 klar (PR #2, #4–#8): mottagare Mig/Partner/Båda, typ Måste/Om du hinner, kategori Hämta/lämna, inköpslista, kommentarer, påminnelser, push (FCM + `functions/`).
+- Push är **inte deployad**: kräver VAPID-nyckel (`VITE_FIREBASE_VAPID_KEY`), Blaze-plan och `firebase deploy --only firestore,functions` (se README).
+- **Nästa: Spår A (funktioner/plattform), sedan Spår B (UI).**
 
-## Struktur (`side-quests/`)
-- `index.html`, `src/main.js` (hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css`, `src/firebase.js` (`fb()` → `{ fs, db, uid }`, anonym inloggning; `hasCloud()`).
-- `public/`: `_headers` (CSP utan unsafe-inline → **inga `style=""`-attribut**, använd CSS-klasser), `manifest.webmanifest`, `sw.js`, `icon.svg`.
-- `firestore.rules`, `firebase.json`, `tests/rules.test.mjs`.
-- `vite.config.js` stänger av ärvd PostCSS/Tailwind från repots rot.
-- Kommandon: `npm run build`, `npm run test:rules` (emulator; firebase-tools låst till v14 p.g.a. Java 21).
+## Struktur
+- `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`).
+- `public/`: `_headers` (CSP utan unsafe-inline → **inga `style=""`-attribut**, använd CSS-klasser), `manifest.webmanifest`, `sw.js` (nätverk först, push, notificationclick), `icon.svg`.
+- `firestore.rules`, `firestore.indexes.json`, `firebase.json`, `tests/rules.test.mjs`, `functions/index.js` (onQuestCreated, onQuestDone, onComment, reminders var 5:e min).
+- Kommandon: `npm run build`, `npm run test:rules` (emulator; firebase-tools låst till v14 p.g.a. Java 21), `node --check functions/index.js`.
+
+### main.js – viktiga delar
+- `data = { quests, wishes, comments, purchases, meta }`. `store` = `localStore` (demo) eller `firebaseStore` (moln) med `enter, subscribe, add, update, remove, setName, setLocked, setBought`. Ny samling → lägg i båda stores (default i `read()`, och i subscribe-loopen `['quests','wishes','comments']`).
+- Hjälpare: `me()`, `partnerId()`, `nameOf(uid)`, `isMine(q)`, `isFree(q)`, `pts(q)` (♥ = reward + 1 om frivilligt), `deadline(due)`, `localDT(ms)`, `commentsOf(qid)`, `unread(qid)`.
+- UI: `render()` → `renderQuests/renderWishes/renderSettings`. `questCard(q)`, `itemList(q)`, `pushCard()`.
+- `sheet(html, onSubmit, ok='Spara')`: bottom-sheet utanför `#app`; `onSubmit` returnerar `false` = stannar öppen. `chips(name, opts, val)` = chip-väljare + dolt fält.
+- Klick: `data-act` i `switch` längst ned. Klick inne i `.sheet` ignoreras av den globala hanteraren.
+- `notifyNew` (toast vid nytt uppdrag/kommentar), `checkReminders` (var 30 s, dedup `sq-rem-{hh}-{qid}-{at}`), `refreshThread` (live kommentarsheet).
+- localStorage-nycklar: `sq-profile`, `sq-data-{hh}` (demo), `sq-read-{hh}-{qid}`, `sq-rem-…`, `sq-push`.
 
 ## Datamodell (Firestore)
-- `households/{kod}`: `{ members: [uid, uid], names: {uid: namn}, locked, created }`. Kod = doc-id, 12 tecken (ABC utan förväxlingsbara), visas `XXXX-XXXX-XXXX`. `list` nekas; `get` för icke-medlem bara om olåst och < 2 medlemmar.
-- `households/{h}/quests/{id}`: `{ title, desc, cat, due, reward, loc, from, to, done, doneAt, created }`. Rules: `from` = inloggad, `to` ∈ members.
-- `households/{h}/wishes/{id}`: `{ title, link, price, note, owner, created }` (hasOnly; bara ägaren ändrar).
-- `households/{h}/purchases/{wishId}`: `{ viewer, at }`. viewer = köparen; ägaren kan aldrig läsa.
-- Store-gränssnitt i `main.js` (`localStore` = demo, `firebaseStore` = moln): `enter, subscribe, add, update, remove, setName, setLocked, setBought`. Hjälpare: `me()`, `partnerId()`, `nameOf(uid)`.
-- Ändras datamodellen → uppdatera `firestore.rules` + tester.
+- `households/{kod}`: `{ members:[uid,uid], names:{uid:namn}, locked, created }`. Kod = doc-id, 12 tecken.
+- `households/{h}/quests/{id}`: `{ title, desc, cat, due, reward, kind, loc, from, to, done, doneAt, created, list?, items?:[{t,d}], rem?:[{at,to,h?}], remSent? }`.
+  - `to` = uid eller `'both'`. `kind` = `'must'|'free'`. `items` max 50, `rem` max 5. `remSent` skrivs av Cloud Function.
+  - `validQuest` har ingen `hasOnly` → nya fält ok, men lägg till validering för dem.
+- `households/{h}/comments/{id}`: `{ q, by, text, at }` (hasOnly, by == uid, 1–500 tecken, ingen update, medlem får radera).
+- `households/{h}/tokens/{uid}`: `{ token, at }` (bara ägaren).
+- `households/{h}/wishes/{id}`: `{ title, link, price, note, owner, created }` (**hasOnly** – nya fält kräver rules-ändring).
+- `households/{h}/purchases/{wishId}`: `{ viewer, at }` – ägaren kan aldrig läsa.
+- `CATS`: hem, handla, mat, arende, hamta, fix, karlek.
 
-## Kvar enligt plan
+---
 
-### Fas 2 – Kärnan för ett par
-- Mottagare: Mig / Partner / Båda (rules: `to` ∈ members eller `'both'`).
-- Två typer: Måste (överst, deadline) och Frivilligt/"om du hinner" (extra ♥, ingen press).
-- Kategorier: Hemmet, Handla, Hämta/lämna, Ärenden, Fixa, Kärlek.
-- Inköpslista i uppdrag: bockbara rader, båda lägger till live. "Vi behöver"-knapp → varan i öppen inköpslista.
-- Kommentarer per uppdrag, båda hållen. Antal olästa på kortet.
-- Påminnelser: båda kan sätta på valfritt uppdrag (tid eller "X h före deadline") till sig själv eller partnern.
-- Push (FCM + Cloud Function): nytt uppdrag, ny kommentar, påminnelse, klart. Guide i appen: iPhone kräver iOS 16.4+ och hemskärmen.
+## Rekommenderad ordning
+1. **Spår A – funktioner/plattform** (datamodell, rules, logik; enkel men fungerande UI med befintliga klasser). Bäst med starkare modell: rules och datamodell är svåra att ändra i efterhand.
+2. **Spår B – UI** (design, layout, vyer, polering). Kan göras med Sonnet när Spår A är klart, eftersom datamodellen då ligger fast.
 
-### Fas 3 – Hemmet i vardagen
-- Återkommande sysslor (dagligen, veckodag, varannan vecka, månadsvis).
-- Vy "Min lista idag": idag + försenat. Vy "Hemmet": alla återkommande sysslor + ansvarig, byt/rotera.
-- Status: Ny → Jag tar den → Klar. Föreslå annan dag.
-- Mallar (snabbskapa). Bild i uppdrag + valfri bild vid klart, komprimera på klienten.
+## Spår A – funktioner/plattform
 
-### Fas 4 – Det roliga
-- Belöningsbutik (lös in ♥). Streak + veckosammanfattning.
-- Kärleksuppdrag med dold titel till deadline-dagen.
-- Önskelista: tillfälle, prioritet, länkförhandsvisning.
-- Delad kalendervy. Karta (Leaflet/OSM), endast Stockholms län, nålar för uppdrag med plats.
+### A1. Inloggning/enheter (gör först – kritiskt)
+- Problem: anonym auth är per enhet. Rensad webbläsardata = utlåst, och fullt hushåll kan inte ta in en ny enhet.
+- Förslag: "Ta bort medlem" – den kvarvarande medlemmen tar bort en uid ur `members`/`names`, platsen blir ledig och koden fungerar igen. Rules: medlem får ta bort *en annan* uid, inget annat. Valfritt senare: länka e-post (Firebase email link) för återställning.
+- Tester: ta bort partner ok, icke-medlem nekas, kan inte lägga till främmande uid samtidigt.
 
-### Fas 5 – Underhåll
-- Export/backup JSON. Ljust/mörkt tema, större text, god kontrast. (Rules-tester finns redan – utöka.)
+### A2. Återkommande sysslor (Fas 3)
+- Fält på quest: `rep: { every: 'day'|'week'|'2week'|'month', days?: [0-6] }`, `rot?: true`.
+- När en återkommande blir klar: skapa nästa förekomst (ny quest med nästa `due`, samma `rep`, roterad `to` om `rot`). Gör det på klienten i `case 'done'`. Undvik dubbletter om båda klickar: deterministiskt id `{serieId}-{due}` + `setDoc`.
+- Rules: validera `rep` (every i listan, days lista ≤ 7).
+
+### A3. Status och föreslå annan dag (Fas 3)
+- `status: 'new'|'taken'` + befintliga `done` (behåll för bakåtkompatibilitet och Cloud Function). `takenBy: uid`.
+- "Föreslå annan dag": `prop: { due, by }`. Den andra godkänner (sätter `due`, tar bort `prop`) eller nekar.
+- Ev. push i `functions/` när status blir `taken` eller vid förslag.
+
+### A4. Mallar (Fas 3)
+- `households/{h}/templates/{id}`: `{ title, cat, kind, reward, items?, by }`. Rules + tester. "Spara som mall" från uppdrag, välj mall överst i `questForm`.
+
+### A5. Bilder (Fas 3)
+- Firebase Storage: `households/{h}/img/{id}.jpg`. Komprimera på klienten (canvas → JPEG, max 1280 px, kvalitet ~0,7, < 300 kB).
+- Kräver `storage.rules` (bara medlem – kolla via `firestore.get`, endast `image/*`, < 1 MB) och post i `firebase.json`. CSP: connect-src täcker `*.googleapis.com`, img-src har `https:`.
+- Fält: `img` (vid skapande), `doneImg` (vid klart). Ta bort filer när uppdraget tas bort.
+- Demoläge: visa "kräver molnläge".
+
+### A6. Belöningar, streak, vecka (Fas 4)
+- `households/{h}/rewards/{id}`: `{ title, cost, by }` (butik). `households/{h}/redeemed/{id}`: `{ reward, by, at, cost }`.
+- Saldo per person = intjänade ♥ (`pts` på klara uppdrag där personen var mottagare) − inlösta. Räknas på klienten.
+- Streak: dagar i rad med minst ett klart uppdrag (från `doneAt`). Veckosammanfattning: klara per person, ♥, vanligaste kategori.
+
+### A7. Hemligt kärleksuppdrag (Fas 4)
+- **Kan inte** döljas med ett fält – mottagaren kan läsa hela dokumentet. Lägg titel/beskrivning i `households/{h}/secrets/{questId}` med `allow read: if resource.data.by == uid() || request.time >= resource.data.reveal` (`reveal` = timestamp för deadline-dagen 00:00). Questen visar "🎁 Hemligt uppdrag" tills dess.
+- Tester för båda fallen.
+
+### A8. Önskelista utökad (Fas 4)
+- Nya fält `occ` (tillfälle) och `prio` (1–3). **Uppdatera `hasOnly` i `validWish`.**
+- Länkförhandsvisning kräver serverhämtning (CORS): callable Cloud Function som hämtar `og:title/og:image`, eller visa bara domän.
+
+### A9. Kalender och karta (Fas 4)
+- Kalender: ren klientvy från `due` (månadsrutnät). Ingen datamodell.
+- Karta: Leaflet + OSM-tiles. Bundla Leaflet via npm inklusive CSS (CSP tillåter inte CDN-script). Begränsa till Stockholms län (`maxBounds` ca [[58.7,17.2],[60.2,19.5]]). Lägg `geo: {lat, lng}` på quest; enklast att användaren trycker på kartan för att sätta nål (Nominatim-geokodning har användningsregler).
+
+### A10. Export/backup (Fas 5)
+- Knapp i Hushåll: ladda ner JSON av `data` (utan tokens och purchases).
+- Utöka rules-testerna för alla nya samlingar.
+
+---
+
+## Spår B – UI
+
+Nuvarande stil: GTA-inspirerad karta som bakgrund (genererad SVG i `drawMap()`), navy/rosa, Bebas Neue-rubriker, kort med "pin"/droppe till vänster, "MISSION PASSED"-overlay. Variabler i `:root`: `--navy, --navy2, --pink, --pink-soft, --text, --muted, --green`. Klasser: `.hud, .stats, .tabs, .seg, .quest, .pin, .drop, .card, .badge-new, .btn(.ghost/.full/.small), .chips, .meta, .actions, .sheet, .sheet-bg, .row, .kind(.must/.free), .items, .need, .thread, .cmt, .unread`.
+
+**Regel:** inga `style=""`-attribut och inga inline-script (CSP). Allt i `style.css`.
+
+### B1. Navigering och vyer
+- Flikar idag: Uppdrag, Önskelista, Hushåll. Förslag: **Idag** (min lista idag + försenat), **Uppdrag** (Till mig / Till partner / Avklarade), **Hemmet** (återkommande + ansvarig), **Önskelista**, **Mer** (kalender, karta, belöningar, inställningar). Max 5 flikar.
+- "Idag" som startvy: försenat (rött) överst, sedan idag, sedan "om du hinner".
+
+### B2. Uppdragskortet
+- Tydligare hierarki: titel, mottagare, typ, deadline-chip, ♥.
+- Kompakt läge i listan, expandera för beskrivning, inköpslista, kommentarer och påminnelse.
+- Svep: höger = klart, vänster = ta/skjut upp (valfritt).
+- Status-chips (Ny / Jag tar den / Klar) när A3 finns.
+
+### B3. Formulär (`questForm`)
+- Idag långt. Dela i "snabbt" (titel, till, typ) + "Mer" (beskrivning, kategori, datum, belöning, plats, påminnelse, återkommande, bild).
+- Påminnelse: chips "Ingen / Vid tid / X h före" som visar rätt fält (toggla med klass, inte style).
+- Mallar som chips överst.
+
+### B4. Tema, läsbarhet, tillgänglighet (Fas 5)
+- Ljust/mörkt tema (`prefers-color-scheme` + manuellt val, `data-theme` på `<html>`).
+- Större text-läge. Kontrast WCAG AA (kolla liten text och `--muted`).
+- Tryckytor ≥ 44 px, `aria-label` på ikonknappar (✕, ☐, 💬), synlig fokusmarkering.
+
+### B5. Små förbättringar
+- Tomlägen per vy.
+- PNG-ikoner 192/512 i manifest (bättre på iOS/Android än bara SVG), även för notiser.
+- Laddningsläge vid uppstart (moln).
+- Egen design för belöningsbutik, kalender, karta och veckosammanfattning när A6–A9 finns.
 
 ## Kända begränsningar
-- Anonym auth är per enhet: rensad webbläsardata = utlåst, och fullt hushåll kan inte ta in en ny enhet. Behöver lösning (t.ex. ta bort medlem / e-postlänk) senare.
+- Anonym auth per enhet (se A1).
+- Push otestad i verklig miljö (kräver deploy). iPhone: iOS 16.4+, hemskärmen.
+- Påminnelser utan push fungerar bara medan appen är öppen.
