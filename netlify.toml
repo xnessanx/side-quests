@@ -1,0 +1,7 @@
+# Netlify: sätt "Base directory" till side-quests (eller låt denna fil styra om repot pekar hit).
+[build]
+  command = "npm ci && npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
