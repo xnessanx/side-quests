@@ -20,11 +20,11 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Fas 1 klar: Vite, PWA, Netlify, anonym auth, hushåll, rules, rules-tester.
 - Fas 2 klar (PR #2, #4–#8): mottagare Mig/Partner/Båda, typ Måste/Om du hinner, kategori Hämta/lämna, inköpslista, kommentarer, påminnelser, push (FCM + `functions/`).
 - Push är **inte deployad**: kräver VAPID-nyckel (`VITE_FIREBASE_VAPID_KEY`), Blaze-plan och `firebase deploy --only firestore,functions` (se README).
-- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13), **A5** (PR #14), **A6** (PR #15), **A7** (PR #17), **A8** (PR #18), **A9** (PR #19).
+- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13), **A5** (PR #14), **A6** (PR #15), **A7** (PR #17), **A8** (PR #18), **A9** (PR #19), **A10** (PR #20). Spår A klart.
 - Storage är **inte deployad**: aktivera Storage i konsolen + `firebase deploy --only storage` (se README).
 - **Firebase uppsatt:** projekt `side-quests-56792` (Spark). Config hårdkodad i `src/firebase.js` (env skriver över, `VITE_DEMO=1` = demo), `.firebaserc` pekar på projektet. Auth: Email/Password + Google påslagna i konsolen – appen använder **anonym** auth, så Anonymous måste också slås på. Storage avstängt (kräver Blaze) → bilduppladdning (A5) fungerar inte under testperioden. Testning lokalt på localhost, Netlify ej uppsatt. Firestore-rules måste deployas: `npx firebase deploy --only firestore`.
 - Bildfunktionen (A5) ignoreras tills vidare enligt användaren.
-- **Nästa: A10** (export/backup). Därefter Spår B.
+- **Nästa: B1** (navigering och vyer). Spår B kan göras med Sonnet.
 
 ## Struktur
 - `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`, A5: `uploadImg(hh, blob)→path`, `imgUrl(path)` (cachad download-URL), `delImg(path)`, `shrink(file)`).
@@ -164,9 +164,8 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Karta: Leaflet + OSM-tiles. Bundla Leaflet via npm inklusive CSS (CSP tillåter inte CDN-script). Begränsa till Stockholms län (`maxBounds` ca [[58.7,17.2],[60.2,19.5]]). Lägg `geo: {lat, lng}` på quest; enklast att användaren trycker på kartan för att sätta nål (Nominatim-geokodning har användningsregler).
 </details>
 
-### A10. Export/backup (Fas 5)
-- Knapp i Hushåll: ladda ner JSON av `data` (utan tokens och purchases).
-- Utöka rules-testerna för alla nya samlingar.
+### A10. Export/backup ✅ KLAR
+- Gjort: kort "Backup" i Hushåll, `exportData()` laddar ner `side-quests-{datum}.json` (`{app, version:1, exported, household, by, ...data}` utan `purchases`, `secrets` utan `mine`). Ingen import. Rules-test: icke-medlem nekas läsa/lista/skriva/radera i alla samlingar.
 
 ---
 

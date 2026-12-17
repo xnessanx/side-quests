@@ -269,3 +269,30 @@ test('karta: geo inom Stockholms län', async () => {
   await assertFails(setDoc(q('g6'), { ...base, geo: { lat: '59.33', lng: 18.07 } }));
   await assertSucceeds(updateDoc(q('g1'), { geo: null }));
 });
+
+test('icke-medlem nekas läsa och skriva i alla samlingar', async () => {
+  await create(); await join('b');
+  const now = Timestamp.now();
+  const seed = {
+    quests: { title: 'T', from: 'a', to: 'b', done: false },
+    comments: { q: 'q1', by: 'a', text: 'Hej', at: now },
+    tokens: { token: 't', at: now },
+    wishes: { title: 'W', link: '', price: '', note: '', owner: 'a', created: now },
+    templates: { title: 'M', cat: 'hem', kind: 'must', reward: 0, by: 'a', created: now },
+    rewards: { title: 'R', cost: 5, by: 'a', created: now },
+    redeemed: { reward: 'r', title: 'R', cost: 5, by: 'a', at: now },
+    secrets: { by: 'a', title: 'S', desc: '', reveal: now },
+    purchases: { viewer: 'a', at: now },
+  };
+  await env.withSecurityRulesDisabled(async c => {
+    const f = c.firestore();
+    for (const [k, v] of Object.entries(seed)) await setDoc(doc(f, `households/${HH}/${k}/a`), v);
+  });
+  const x = db('x');
+  for (const [k, v] of Object.entries(seed)) {
+    await assertFails(getDoc(doc(x, `households/${HH}/${k}/a`)));
+    await assertFails(getDocs(collection(x, `households/${HH}/${k}`)));
+    await assertFails(setDoc(doc(x, `households/${HH}/${k}/x`), { ...v, by: 'x', owner: 'x', from: 'x', viewer: 'x' }));
+    await assertFails(deleteDoc(doc(x, `households/${HH}/${k}/a`)));
+  }
+});

@@ -578,6 +578,11 @@ function renderSettings() {
     <p class="small">${store?.mode === 'cloud' ? '🟢 Synkas via molnet' : '🟠 DEMO-läge: sparas bara på den här telefonen. Ta bort VITE_DEMO=1 för synk.'}</p>
   </div>
   ${pushCard()}
+  <div class="card m-b">
+    <h3>Backup</h3>
+    <p class="small">Ladda ner allt (uppdrag, önskningar, kommentarer, mallar, belöningar) som JSON. Köpt-status och notis-tokens tas inte med.</p>
+    <button class="btn ghost" data-act="export">💾 Exportera backup</button>
+  </div>
   <div class="card">
     <h3>Profil</h3>
     <label>Ditt namn</label><input id="s-name" maxlength="40" value="${esc(profile.name)}">
@@ -597,6 +602,18 @@ function renderSetup() {
     <input id="su-code" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off">
     <button class="btn ghost full mt" data-setup="join">Gå med med kod</button>
   </div>`;
+}
+
+function exportData() {
+  const { purchases, ...rest } = data;
+  const secrets = Object.fromEntries(Object.entries(rest.secrets || {}).map(([k, { mine, ...v }]) => [k, v]));
+  const out = { app: 'side-quests', version: 1, exported: new Date().toISOString(), household: profile.hh, by: me(), ...rest, secrets };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }));
+  a.download = `side-quests-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast('💾 Backup nedladdad');
 }
 
 // ---------- Formulär ----------
@@ -825,6 +842,7 @@ document.addEventListener('click', e => {
       if (!u || !confirm(`Ta bort ${nameOf(u)} ur hushållet? Uppdrag till hen blir "Båda" och hens önskelista raderas. Hen kan gå med igen med koden.`)) return;
       return Promise.resolve(store.removeMember(u)).then(() => toast('Borttagen – dela koden igen')).catch(() => toast('Kunde inte ta bort'));
     }
+    case 'export': return exportData();
     case 'lock': return store.setLocked(!data.meta.locked).catch(() => toast('Kunde inte ändra låset'));
     case 'savename': {
       profile.name = $('#s-name').value.trim().slice(0, 40) || profile.name; saveProfile();
