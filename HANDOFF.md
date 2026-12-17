@@ -20,8 +20,8 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Fas 1 klar: Vite, PWA, Netlify, anonym auth, hushåll, rules, rules-tester.
 - Fas 2 klar (PR #2, #4–#8): mottagare Mig/Partner/Båda, typ Måste/Om du hinner, kategori Hämta/lämna, inköpslista, kommentarer, påminnelser, push (FCM + `functions/`).
 - Push är **inte deployad**: kräver VAPID-nyckel (`VITE_FIREBASE_VAPID_KEY`), Blaze-plan och `firebase deploy --only firestore,functions` (se README).
-- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11).
-- **Nästa: A3** (status och föreslå annan dag).
+- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12).
+- **Nästa: A4** (mallar).
 
 ## Struktur
 - `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`).
@@ -42,6 +42,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - `households/{kod}`: `{ members:[uid,uid], names:{uid:namn}, locked, created }`. Kod = doc-id, 12 tecken.
 - `households/{h}/quests/{id}`: `{ title, desc, cat, due, reward, kind, loc, from, to, done, doneAt, created, list?, items?:[{t,d}], rem?:[{at,to,h?}], remSent? }`.
   - Även `rep?:{every:'day'|'week'|'2week'|'month', days?:[0-6]}`, `rot?:bool`, `ser?:string` (A2).
+  - `status?:'new'|'taken'`, `takenBy?:uid|null`, `prop?:{due,by}|null` (A3). Rules: `ownMoves` = takenBy/prop.by får bara sättas till egen uid.
   - `to` = uid eller `'both'`. `kind` = `'must'|'free'`. `items` max 50, `rem` max 5. `remSent` skrivs av Cloud Function.
   - `validQuest` har ingen `hasOnly` → nya fält ok, men lägg till validering för dem.
 - `households/{h}/comments/{id}`: `{ q, by, text, at }` (hasOnly, by == uid, 1–500 tecken, ingen update, medlem får radera).
@@ -80,10 +81,15 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Rules: validera `rep` (every i listan, days lista ≤ 7).
 </details>
 
-### A3. Status och föreslå annan dag (Fas 3)
+### A3. Status och föreslå annan dag ✅ KLAR
+- Gjort: knapp "🙋 Jag tar den"/"Släpp" (mottagare), `isMine` false om partnern tagit den. "📅 Annan dag" (mottagare, ej skapare) → `propForm` → `prop`. Den andra ser Godkänn (sätter `due`, `prop:null`)/Neka, förslagsställaren "Dra tillbaka". `.card .prop` i CSS. Push i `onQuestDone`: tagen, nytt förslag, godkänt förslag.
+
+<details><summary>Ursprunglig plan</summary>
+
 - `status: 'new'|'taken'` + befintliga `done` (behåll för bakåtkompatibilitet och Cloud Function). `takenBy: uid`.
 - "Föreslå annan dag": `prop: { due, by }`. Den andra godkänner (sätter `due`, tar bort `prop`) eller nekar.
 - Ev. push i `functions/` när status blir `taken` eller vid förslag.
+</details>
 
 ### A4. Mallar (Fas 3)
 - `households/{h}/templates/{id}`: `{ title, cat, kind, reward, items?, by }`. Rules + tester. "Spara som mall" från uppdrag, välj mall överst i `questForm`.

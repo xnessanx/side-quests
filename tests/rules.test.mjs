@@ -132,3 +132,18 @@ test('återkommande: rep valideras, deterministiskt id skrivs inte över av part
   await assertFails(q('b', 's1-2026-01-05', { rep: { every: 'day' }, ser: 's1', due: '2026-01-05' }));
   await assertSucceeds(updateDoc(doc(db('b'), 'households', HH, 'quests', 's1'), { rep: null, rot: null }));
 });
+
+test('status och förslag: bara i eget namn', async () => {
+  await create(); await join('b');
+  const ref = u => doc(db(u), 'households', HH, 'quests', 't1');
+  await assertSucceeds(setDoc(ref('a'), { title: 'Disk', from: 'a', to: 'both', done: false, status: 'new' }));
+  await assertFails(updateDoc(ref('a'), { status: 'maybe' }));
+  await assertFails(updateDoc(ref('a'), { status: 'taken', takenBy: 'b' }));
+  await assertSucceeds(updateDoc(ref('b'), { status: 'taken', takenBy: 'b' }));
+  await assertSucceeds(updateDoc(ref('a'), { title: 'Diska' }));
+  await assertFails(updateDoc(ref('b'), { prop: { due: '2026-02-01', by: 'a' } }));
+  await assertFails(updateDoc(ref('b'), { prop: { due: '2026-02-01', by: 'b', x: 1 } }));
+  await assertSucceeds(updateDoc(ref('b'), { prop: { due: '2026-02-01', by: 'b' } }));
+  await assertSucceeds(updateDoc(ref('a'), { due: '2026-02-01', prop: null }));
+  await assertSucceeds(updateDoc(ref('b'), { status: 'new', takenBy: null }));
+});

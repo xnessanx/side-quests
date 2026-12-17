@@ -34,6 +34,19 @@ export const onQuestCreated = onDocumentCreated({ document: 'households/{h}/ques
 
 export const onQuestDone = onDocumentUpdated({ document: 'households/{h}/quests/{q}', region: REGION }, async e => {
   const before = e.data.before.data(), q = e.data.after.data(), { h } = e.params;
+  // A3: någon tog uppdraget / föreslog annan dag / svarade på förslag.
+  if (!q.done && q.takenBy && q.takenBy !== before.takenBy && q.takenBy !== q.from) {
+    const n = (await names(h))[q.takenBy] || 'Partnern';
+    return push(h, [q.from], { title: '🙋 ' + n + ' tar den', body: q.title, tag: 't-' + e.params.q });
+  }
+  if (q.prop && q.prop.due !== before.prop?.due) {
+    const n = (await names(h))[q.prop.by] || 'Partnern';
+    return push(h, (await members(h)).filter(u => u !== q.prop.by), { title: `📅 ${n} föreslår ${q.prop.due}`, body: q.title, tag: 'p-' + e.params.q });
+  }
+  // Bara godkännande pushas (nekat vs. tillbakadraget går inte att skilja åt här).
+  if (before.prop && !q.prop && q.due === before.prop.due && q.due !== before.due) {
+    return push(h, [before.prop.by], { title: `📅 Ny dag godkänd: ${q.due}`, body: q.title, tag: 'p-' + e.params.q });
+  }
   if (before.done || !q.done) return;
   // Den som skapade uppdraget får veta – utom om hen skickade det till bara sig själv.
   if (q.to === q.from) return;
