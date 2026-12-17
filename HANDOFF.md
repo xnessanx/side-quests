@@ -24,8 +24,8 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Storage är **inte deployad**: aktivera Storage i konsolen + `firebase deploy --only storage` (se README).
 - **Firebase uppsatt:** projekt `side-quests-56792` (Spark). Config hårdkodad i `src/firebase.js` (env skriver över, `VITE_DEMO=1` = demo), `.firebaserc` pekar på projektet. Auth: Email/Password + Google påslagna i konsolen – appen använder **anonym** auth, så Anonymous måste också slås på. Storage avstängt (kräver Blaze) → bilduppladdning (A5) fungerar inte under testperioden. Testning lokalt på localhost, Netlify ej uppsatt. Firestore-rules måste deployas: `npx firebase deploy --only firestore`.
 - Bildfunktionen (A5) ignoreras tills vidare enligt användaren.
-- Spår B pågår. Klart: **B1** (PR #21), **B2** (PR #22), **B3** (PR #23), **B4** (PR #24).
-- **Nästa: B5** (små förbättringar). Spår B kan göras med Sonnet.
+- Spår B klart: **B1** (PR #21), **B2** (PR #22), **B3** (PR #23), **B4** (PR #24), **B5** (PR #25).
+- **Nästa:** inga planerade steg kvar. Fråga användaren vad som ska göras (förslag: deploya rules/Netlify, slå på Anonymous auth, testa på riktiga telefoner, egen kalender-/kartdesign, e-postlänk för kontoåterställning). Spår B kan göras med Sonnet.
 
 ## Struktur
 - `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~200 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`, A5: `uploadImg(hh, blob)→path`, `imgUrl(path)` (cachad download-URL), `delImg(path)`, `shrink(file)`).
@@ -216,11 +216,16 @@ Nuvarande stil: GTA-inspirerad karta som bakgrund (genererad SVG i `drawMap()`),
 - Tryckytor ≥ 44 px, `aria-label` på ikonknappar (✕, ☐, 💬), synlig fokusmarkering.
 </details>
 
-### B5. Små förbättringar
+### B5. Små förbättringar ✅ KLAR
+- Gjort: PNG-ikoner `public/icon-192.png`, `icon-512.png` (any + maskable), `apple-touch-icon.png` (renderade från `icon.svg` med Playwright); notiser använder `icon-192.png`, SW-cache `sq-v2`. Laddningsvy `.loading` (statisk i `index.html` + `loading()` i `connect()`). Belöningar: veckan som rutor `.week > .wk` (klara, intjänat, streak, saldo), butiken sorterad på pris med `progress` och "x ♥ kvar"/"✓ Råd nu". Fix: `.small` gjorde `.btn.small` grå och liten → egen regel. Tomlägen fanns redan i alla vyer. Kalender/karta oförändrade.
+
+<details><summary>Ursprunglig plan</summary>
+
 - Tomlägen per vy.
 - PNG-ikoner 192/512 i manifest (bättre på iOS/Android än bara SVG), även för notiser.
 - Laddningsläge vid uppstart (moln).
 - Egen design för belöningsbutik, kalender, karta och veckosammanfattning när A6–A9 finns.
+</details>
 
 ## Kända begränsningar
 - Anonym auth per enhet: löst via "Ta bort medlem" (A1), ingen kontoåterställning.
