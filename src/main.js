@@ -203,7 +203,7 @@ let tab = 'quests';
 let filter = 'tome';
 const me = () => profile.uid;
 // Partnerns uid, eller null tills hen gått med (demo-läget har en låtsaspartner).
-const isMine = q => q.to === me() || q.to === 'both';
+const isMine = q => (q.to === me() || q.to === 'both') && (!q.takenBy || q.takenBy === me());
 const isFree = q => q.kind === 'free';
 const pts = q => (+q.reward || 1) + (isFree(q) ? 1 : 0);
 const partnerId = () => (data.meta.members || []).find(u => u !== me()) || (store?.mode === 'demo' ? 'demo-partner' : null);
@@ -272,7 +272,7 @@ function spawnNext(q) {
   const due = nextDue(q.due, q.rep), ser = q.ser || q.id;
   const to = q.rot && q.to !== 'both' ? (q.to === me() ? partnerId() : me()) || q.to : q.to;
   const n = { title: q.title, cat: q.cat || 'hem', reward: q.reward || 1, kind: q.kind || 'must', to, due, rep: q.rep, ser,
-    from: me(), done: false, created: Date.now() };
+    from: me(), done: false, status: 'new', created: Date.now() };
   for (const k of ['desc', 'loc', 'list']) if (q[k]) n[k] = q[k];
   if (q.rot) n.rot = true;
   if (q.items) n.items = q.items.map(i => ({ ...i, d: false }));
@@ -292,6 +292,11 @@ function questCard(q) {
   const due = q.due ? `<span>⏱ ${esc(q.due)}</span>` : '';
   const repl = q.rep ? `<span>🔁 ${esc(repLabel(q.rep))}${q.rot ? ' · turas om' : ''}</span>` : '';
   const r = !q.done && q.rem?.find(r => r.at > Date.now());
+  const took = !q.done && q.takenBy ? `<span>🙋 ${q.takenBy === me() ? 'Jag tar den' : esc(nameOf(q.takenBy)) + ' tar den'}</span>` : '';
+  const p = !q.done && q.prop;
+  const prop = p ? `<div class="prop">📅 ${p.by === me() ? 'Du föreslår' : esc(nameOf(p.by)) + ' föreslår'} ${esc(p.due)}
+    ${p.by === me() ? `<button class="btn ghost small" data-act="pno" data-id="${q.id}">Dra tillbaka</button>`
+      : `<button class="btn small" data-act="pyes" data-id="${q.id}">Godkänn</button><button class="btn ghost small" data-act="pno" data-id="${q.id}">Neka</button>`}</div>` : '';
   const rem = r ? `<span>⏰ ${new Date(r.at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })}${r.to !== me() ? ' → ' + esc(nameOf(r.to)) : ''}</span>` : '';
   return `
   <div class="quest">
@@ -305,13 +310,16 @@ function questCard(q) {
       <p class="desc">Till: ${esc(toLbl)} · ${isFree(q) ? '<span class="kind free">Om du hinner</span>' : '<span class="kind must">Måste</span>'}</p>
       <p class="appr"><span class="p">+${'♥'.repeat(Math.min(pts(q), 5))}</span> ${esc(from)} kommer uppskatta detta</p>
       ${q.desc ? `<p class="desc">${esc(q.desc)}</p>` : ''}
-      ${loc || due || rem || repl ? `<div class="meta">${loc}${due}${repl}${rem}</div>` : ''}
+      ${loc || due || rem || repl || took ? `<div class="meta">${took}${loc}${due}${repl}${rem}</div>` : ''}
+      ${prop}
       ${q.list || q.items?.length ? itemList(q) : ''}
       <div class="actions">
         <button class="btn ghost" data-act="comments" data-id="${q.id}">💬 ${commentsOf(q.id).length}${unread(q.id) ? ` <span class="unread">${unread(q.id)}</span>` : ''}</button>
         ${q.done
           ? `<button class="btn ghost" data-act="undo" data-id="${q.id}">Ångra</button>`
           : mine ? `<button class="btn" data-act="done" data-id="${q.id}">✓ Klart</button>` : ''}
+        ${!q.done && mine ? `<button class="btn ghost" data-act="${q.takenBy ? 'drop' : 'take'}" data-id="${q.id}">${q.takenBy ? 'Släpp' : '🙋 Jag tar den'}</button>` : ''}
+        ${!q.done && mine && q.from !== me() && !q.prop ? `<button class="btn ghost" data-act="prop" data-id="${q.id}">📅 Annan dag</button>` : ''}
         ${q.from === me() ? `<button class="btn ghost" data-act="edit" data-id="${q.id}">Ändra</button>` : ''}
         ${q.from === me() || q.done ? `<button class="btn ghost" data-act="del" data-id="${q.id}">Ta bort</button>` : ''}
       </div>
@@ -325,6 +333,15 @@ function itemList(q) {
     <button class="tick" data-act="tick" data-id="${q.id}" data-i="${i}">${it.d ? '☑' : '☐'}</button><span>${esc(it.t)}</span>
     <button class="x" data-act="rmitem" data-id="${q.id}" data-i="${i}" aria-label="Ta bort">✕</button></li>`).join('')}</ul>
     ${!q.done && items.length < 50 ? `<button class="btn ghost small" data-act="additem" data-id="${q.id}">+ Rad</button>` : ''}`;
+}
+
+function propForm(q) {
+  sheet(`<h2>📅 Föreslå annan dag</h2><p class="desc">${esc(q.title)}${q.due ? ' · nu ' + esc(q.due) : ''}</p>
+    <label>Ny dag</label><input type="date" name="due" required>`, f => {
+    const due = f.get('due'); if (!due || due === q.due) return false;
+    store.update('quests', q.id, { prop: { due, by: me() } });
+    toast('Förslag skickat');
+  }, 'Föreslå');
 }
 
 function itemForm(q) {
@@ -500,7 +517,7 @@ function questForm(q = {}) {
     o.title = o.title.trim(); o.reward = +o.reward;
     o.to = o.to === 'both' ? 'both' : o.to === 'partner' ? pid : me();
     if (q.id) store.update('quests', q.id, o);
-    else { store.add('quests', { ...o, from: me(), done: false, created: Date.now() }); toast('📍 Uppdrag skapat'); }
+    else { store.add('quests', { ...o, from: me(), done: false, status: 'new', created: Date.now() }); toast('📍 Uppdrag skapat'); }
   });
 }
 
@@ -547,6 +564,11 @@ document.addEventListener('click', e => {
   switch (t.dataset.act) {
     case 'new': return tab === 'wishes' ? wishForm() : questForm();
     case 'done': store.update('quests', id, { done: true, doneAt: Date.now() }); spawnNext(q); return missionPassed(q);
+    case 'take': return store.update('quests', id, { status: 'taken', takenBy: me() });
+    case 'drop': return store.update('quests', id, { status: 'new', takenBy: null });
+    case 'prop': return propForm(q);
+    case 'pyes': return store.update('quests', id, { due: q.prop.due, prop: null });
+    case 'pno': return store.update('quests', id, { prop: null });
     case 'undo': return store.update('quests', id, { done: false, doneAt: null });
     case 'edit': return questForm(q);
     case 'need': return itemForm();

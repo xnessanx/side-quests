@@ -46,6 +46,7 @@ html, body { margin: 0; height: 100%; background: #b9c3e6; color: var(--text); f
 .card h3 { margin: 0; font-family: 'Bebas Neue', sans-serif; font-weight: normal; font-size: 26px; line-height: 1; text-transform: uppercase; overflow-wrap: anywhere; }
 .card .appr { margin: 8px 0 2px; font-size: 14px; }
 .card .appr .p { color: var(--pink); }
+.card .prop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; padding: 6px 8px; border: 1px dashed var(--pink-soft); border-radius: 6px; font-size: 13px; }
 .card .desc { margin: 4px 0 0; font-size: 14px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .card .meta { display: flex; flex-wrap: wrap; gap: 6px 14px; border-top: 1px solid rgba(255,255,255,.12); margin-top: 10px; padding-top: 8px; font-size: 13px; color: var(--muted); }
 .card .meta a { color: var(--pink-soft); }

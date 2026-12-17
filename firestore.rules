@@ -69,11 +69,21 @@ service cloud.firestore {
               && d.rep.every in ['day', 'week', '2week', 'month']
               && (!('days' in d.rep) || (d.rep.days is list && d.rep.days.size() <= 7))))
             && (!('rot' in d) || d.rot == null || d.rot is bool)
-            && str(d, 'ser', 40);
+            && str(d, 'ser', 40)
+            && (!('status' in d) || d.status == null || d.status in ['new', 'taken'])
+            && (!('takenBy' in d) || d.takenBy == null || d.takenBy in hhData(h).members)
+            && (!('prop' in d) || d.prop == null || (d.prop is map
+              && d.prop.keys().hasOnly(['due', 'by'])
+              && d.prop.due is string && d.prop.due.size() <= 10));
+        }
+        // A3: bara jag kan ta ett uppdrag (takenBy) eller lägga ett förslag (prop.by) i mitt namn.
+        function ownMoves(nd, od) {
+          return (nd.get('takenBy', null) == od.get('takenBy', null) || nd.get('takenBy', null) == null || nd.takenBy == uid())
+            && (nd.get('prop', null) == od.get('prop', null) || nd.get('prop', null) == null || nd.prop.by == uid());
         }
         allow read: if isMember(h);
-        allow create: if isMember(h) && request.resource.data.from == uid() && validQuest(request.resource.data);
-        allow update: if isMember(h) && request.resource.data.from == resource.data.from && validQuest(request.resource.data);
+        allow create: if isMember(h) && request.resource.data.from == uid() && validQuest(request.resource.data) && ownMoves(request.resource.data, {});
+        allow update: if isMember(h) && request.resource.data.from == resource.data.from && validQuest(request.resource.data) && ownMoves(request.resource.data, resource.data);
         allow delete: if isMember(h);
       }
 
