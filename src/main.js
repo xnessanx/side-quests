@@ -110,6 +110,7 @@ async function connect() {
     data = d;
     render();
     refreshThread();
+    checkReminders();
   });
 }
 
@@ -121,6 +122,30 @@ function notifyNew(prev, next) {
   const c = next.comments.find(c => !cseen.has(c.id) && c.by !== me() && c.q !== thread);
   if (c) toast('💬 ' + nameOf(c.by) + ': ' + c.text.slice(0, 60));
 }
+
+// ---------- Påminnelser (medan appen är öppen) ----------
+const deadline = due => new Date(due + 'T23:59').getTime();
+const localDT = ms => { const d = new Date(ms); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+const askNotify = () => window.Notification?.permission === 'default' && Notification.requestPermission();
+
+function checkReminders() {
+  if (!profile || !store) return;
+  const now = Date.now();
+  for (const q of data.quests) {
+    if (q.done) continue;
+    for (const r of q.rem || []) {
+      const k = `sq-rem-${profile.hh}-${q.id}-${r.at}`;
+      if (r.to !== me() || r.at > now || localStorage.getItem(k)) continue;
+      localStorage.setItem(k, 1);
+      const msg = '⏰ ' + q.title + (q.due ? ' (senast ' + q.due + ')' : '');
+      toast(msg); navigator.vibrate?.([200, 100, 200]);
+      if (window.Notification?.permission === 'granted')
+        navigator.serviceWorker?.ready.then(reg => reg.showNotification('Side Quests', { body: msg, icon: '/icon.svg', tag: k }))
+          .catch(() => new Notification('Side Quests', { body: msg }));
+    }
+  }
+}
+setInterval(checkReminders, 30e3);
 
 // ---------- Kommentarer ----------
 let thread = null; // id för uppdraget vars kommentarsheet är öppen
@@ -208,6 +233,8 @@ function questCard(q) {
   const toLbl = q.to === 'both' ? 'Båda' : q.to === me() ? 'Mig' : nameOf(q.to);
   const loc = q.loc ? `<span>📍 <a target="_blank" rel="noopener" href="https://maps.google.com/?q=${encodeURIComponent(q.loc)}">${esc(q.loc)}</a></span>` : '';
   const due = q.due ? `<span>⏱ ${esc(q.due)}</span>` : '';
+  const r = !q.done && q.rem?.find(r => r.at > Date.now());
+  const rem = r ? `<span>⏰ ${new Date(r.at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })}${r.to !== me() ? ' → ' + esc(nameOf(r.to)) : ''}</span>` : '';
   return `
   <div class="quest">
     <div class="pin">
@@ -220,7 +247,7 @@ function questCard(q) {
       <p class="desc">Till: ${esc(toLbl)} · ${isFree(q) ? '<span class="kind free">Om du hinner</span>' : '<span class="kind must">Måste</span>'}</p>
       <p class="appr"><span class="p">+${'♥'.repeat(Math.min(pts(q), 5))}</span> ${esc(from)} kommer uppskatta detta</p>
       ${q.desc ? `<p class="desc">${esc(q.desc)}</p>` : ''}
-      ${loc || due ? `<div class="meta">${loc}${due}</div>` : ''}
+      ${loc || due || rem ? `<div class="meta">${loc}${due}${rem}</div>` : ''}
       ${q.list || q.items?.length ? itemList(q) : ''}
       <div class="actions">
         <button class="btn ghost" data-act="comments" data-id="${q.id}">💬 ${commentsOf(q.id).length}${unread(q.id) ? ` <span class="unread">${unread(q.id)}</span>` : ''}</button>
@@ -353,6 +380,7 @@ function chips(name, opts, val) {
 
 function questForm(q = {}) {
   const pid = partnerId();
+  const r0 = q.rem?.[0];
   const opts = [['me', 'Mig'], ...(pid ? [['partner', esc(nameOf(pid))], ['both', 'Båda']] : [])];
   const cur = q.to === 'both' ? 'both' : q.to === me() ? 'me' : pid ? 'partner' : 'me';
   sheet(`
@@ -367,8 +395,21 @@ function questForm(q = {}) {
       <div><label>Belöning</label>${chips('reward', [[1, '♥'], [2, '♥♥'], [3, '♥♥♥']], q.reward || 1)}</div>
     </div>
     <label>Plats (valfritt)</label><input name="loc" placeholder="ICA Maxi, Drottninggatan…" value="${esc(q.loc)}">
+    <label>Påminnelse (valfritt)</label>
+    <div class="row">
+      <div><input type="datetime-local" name="remat" value="${r0 && !r0.h ? localDT(r0.at) : ''}"></div>
+      <div><input type="number" name="remh" min="1" max="168" placeholder="el. h före deadline" value="${r0?.h || ''}"></div>
+    </div>
+    ${pid ? chips('remto', [['me', 'Påminn mig'], ['partner', 'Påminn ' + esc(nameOf(pid))]], r0 && r0.to !== me() ? 'partner' : 'me') : ''}
   `, f => {
     const o = Object.fromEntries(f);
+    const remTo = o.remto === 'partner' ? pid : me();
+    const h = +o.remh || 0;
+    if (h && !o.due) { toast('Välj ett datum för "före deadline"'); return false; }
+    const at = o.remat ? new Date(o.remat).getTime() : h ? deadline(o.due) - h * 36e5 : 0;
+    o.rem = at ? [{ at, to: remTo, ...(h && !o.remat ? { h } : {}) }] : [];
+    delete o.remat; delete o.remh; delete o.remto;
+    if (at && remTo === me()) askNotify();
     o.title = o.title.trim(); o.reward = +o.reward;
     o.to = o.to === 'both' ? 'both' : o.to === 'partner' ? pid : me();
     if (q.id) store.update('quests', q.id, o);

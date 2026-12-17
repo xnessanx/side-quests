@@ -17,3 +17,9 @@ self.addEventListener('fetch', e => {
       .catch(() => caches.match(e.request).then(r => r || caches.match('/')))
   );
 });
+// Klick på notis: fokusera öppen flik eller öppna appen.
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    .then(cs => cs.find(c => 'focus' in c)?.focus() || self.clients.openWindow('/')));
+});

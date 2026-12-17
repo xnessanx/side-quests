@@ -52,7 +52,8 @@ service cloud.firestore {
             && (d.to == 'both' || d.to in hhData(h).members)
             && str(d, 'desc', 1000) && str(d, 'loc', 200)
             && (!('kind' in d) || d.kind in ['must', 'free'])
-            && (!('items' in d) || (d.items is list && d.items.size() <= 50));
+            && (!('items' in d) || (d.items is list && d.items.size() <= 50))
+            && (!('rem' in d) || (d.rem is list && d.rem.size() <= 5));
         }
         allow read: if isMember(h);
         allow create: if isMember(h) && request.resource.data.from == uid() && validQuest(request.resource.data);
