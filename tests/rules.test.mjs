@@ -147,3 +147,18 @@ test('status och förslag: bara i eget namn', async () => {
   await assertSucceeds(updateDoc(ref('a'), { due: '2026-02-01', prop: null }));
   await assertSucceeds(updateDoc(ref('b'), { status: 'new', takenBy: null }));
 });
+
+test('mallar: medlem skapar i eget namn, hasOnly, medlem raderar', async () => {
+  await create(); await join('b');
+  const ref = (u, id) => doc(db(u), 'households', HH, 'templates', id);
+  const t = { title: 'Handla', cat: 'handla', kind: 'must', reward: 1, items: ['Mjölk'], list: true, by: 'a', created: 1 };
+  await assertSucceeds(setDoc(ref('a', 't1'), t));
+  await assertFails(setDoc(ref('a', 't2'), { ...t, by: 'b' }));
+  await assertFails(setDoc(ref('a', 't3'), { ...t, x: 1 }));
+  await assertFails(setDoc(ref('a', 't4'), { ...t, reward: 9 }));
+  await assertFails(setDoc(ref('x', 't5'), { ...t, by: 'x' }));
+  await assertFails(getDoc(ref('x', 't1')));
+  await assertFails(updateDoc(ref('a', 't1'), { title: 'X' }));
+  await assertSucceeds(getDoc(ref('b', 't1')));
+  await assertSucceeds(deleteDoc(ref('b', 't1')));
+});

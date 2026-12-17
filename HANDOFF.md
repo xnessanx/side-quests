@@ -20,8 +20,8 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Fas 1 klar: Vite, PWA, Netlify, anonym auth, hushåll, rules, rules-tester.
 - Fas 2 klar (PR #2, #4–#8): mottagare Mig/Partner/Båda, typ Måste/Om du hinner, kategori Hämta/lämna, inköpslista, kommentarer, påminnelser, push (FCM + `functions/`).
 - Push är **inte deployad**: kräver VAPID-nyckel (`VITE_FIREBASE_VAPID_KEY`), Blaze-plan och `firebase deploy --only firestore,functions` (se README).
-- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12).
-- **Nästa: A4** (mallar).
+- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13).
+- **Nästa: A5** (bilder, kräver Firebase Storage).
 
 ## Struktur
 - `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`).
@@ -30,7 +30,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Kommandon: `npm run build`, `npm run test:rules` (emulator; firebase-tools låst till v14 p.g.a. Java 21), `node --check functions/index.js`.
 
 ### main.js – viktiga delar
-- `data = { quests, wishes, comments, purchases, meta }`. `store` = `localStore` (demo) eller `firebaseStore` (moln) med `enter, subscribe, add, put, update, remove, setName, setLocked, removeMember, setBought`. Ny samling → lägg i båda stores (default i `read()`, och i subscribe-loopen `['quests','wishes','comments']`).
+- `data = { quests, wishes, comments, templates, purchases, meta }`. `store` = `localStore` (demo) eller `firebaseStore` (moln) med `enter, subscribe, add, put, update, remove, setName, setLocked, removeMember, setBought`. Ny samling → lägg i båda stores (default i `read()`, och i subscribe-loopen `['quests','wishes','comments','templates']`).
 - Hjälpare: `me()`, `partnerId()`, `nameOf(uid)`, `isMine(q)`, `isFree(q)`, `pts(q)` (♥ = reward + 1 om frivilligt), `deadline(due)`, `localDT(ms)`, `commentsOf(qid)`, `unread(qid)`.
 - UI: `render()` → `renderQuests/renderWishes/renderSettings`. `questCard(q)`, `itemList(q)`, `pushCard()`.
 - `sheet(html, onSubmit, ok='Spara')`: bottom-sheet utanför `#app`; `onSubmit` returnerar `false` = stannar öppen. `chips(name, opts, val)` = chip-väljare + dolt fält.
@@ -48,6 +48,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - `households/{h}/comments/{id}`: `{ q, by, text, at }` (hasOnly, by == uid, 1–500 tecken, ingen update, medlem får radera).
 - `households/{h}/tokens/{uid}`: `{ token, at }` (bara ägaren).
 - `households/{h}/wishes/{id}`: `{ title, link, price, note, owner, created }` (**hasOnly** – nya fält kräver rules-ändring).
+- `households/{h}/templates/{id}`: `{ title, desc?, cat, kind, reward, items?:[string], list?, by, created }` (**hasOnly**, by == uid, ingen update, medlem raderar).
 - `households/{h}/purchases/{wishId}`: `{ viewer, at }` – ägaren kan aldrig läsa.
 - `CATS`: hem, handla, mat, arende, hamta, fix, karlek.
 
@@ -91,8 +92,13 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Ev. push i `functions/` när status blir `taken` eller vid förslag.
 </details>
 
-### A4. Mallar (Fas 3)
+### A4. Mallar ✅ KLAR
+- Gjort: 📋-knapp på kortet → `saveTpl(q)` (dubblett per titel stoppas). `questForm` (nytt) visar `.tpls` överst: klick öppnar formuläret förifyllt (rader → `items`), ✕ raderar. Lyssnaren sitter på sheeten (globala klick ignoreras där). Testa med `.sheet .row.mt button:last-child` som Spara, inte `.sheet button`.
+
+<details><summary>Ursprunglig plan</summary>
+
 - `households/{h}/templates/{id}`: `{ title, cat, kind, reward, items?, by }`. Rules + tester. "Spara som mall" från uppdrag, välj mall överst i `questForm`.
+</details>
 
 ### A5. Bilder (Fas 3)
 - Firebase Storage: `households/{h}/img/{id}.jpg`. Komprimera på klienten (canvas → JPEG, max 1280 px, kvalitet ~0,7, < 300 kB).
