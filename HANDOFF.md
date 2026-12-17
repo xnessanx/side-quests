@@ -12,7 +12,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Säg till användaren när appen fått mer funktionalitet (kort statuslista) så hen kan testa.
 - Git: repo `xnessanx/side-quests`, klonat i `/home/user/side-quests`, branch `ccr-78fde105-2rrn7g`. Commit- och PR-footer enligt systemets attribution-reminder.
 - **Efter varje merge:** `git fetch && git reset --hard origin/main && git push -f origin HEAD:ccr-78fde105-2rrn7g`. Annars ligger gamla commits kvar på remote och nästa PR blir fel (det hände med PR #3).
-- Röktesta i demoläge med Playwright: `VITE_DEMO=1 npm run build && npx vite preview --port 4173`, fyll `#su-name`, klicka `[data-setup=create]`. Nytt uppdrag går som standard till partnern → syns under `[data-filter=sent]`. Demo = localStorage, ingen Firebase.
+- Röktesta i demoläge med Playwright: `VITE_DEMO=1 npm run build && npx vite preview --port 4173`, fyll `#su-name`, klicka `[data-setup=create]`. Startvy = Idag. Nytt uppdrag går som standard till partnern → syns under `[data-tab=quests]` → `[data-filter=sent]`. Kort har `animation: drop` – vänta ~1 s före skärmdump. Demo = localStorage, ingen Firebase.
 - Repot `xnessanx/claude` är inte relevant.
 - **Kontext/limit:** Säg till användaren (med push-notis) att cleara chatten efter ca 2 PR:er eller när kontexten känns tung. Uppdatera alltid denna fil först, så räcker hänvisningen ovan.
 
@@ -24,7 +24,8 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Storage är **inte deployad**: aktivera Storage i konsolen + `firebase deploy --only storage` (se README).
 - **Firebase uppsatt:** projekt `side-quests-56792` (Spark). Config hårdkodad i `src/firebase.js` (env skriver över, `VITE_DEMO=1` = demo), `.firebaserc` pekar på projektet. Auth: Email/Password + Google påslagna i konsolen – appen använder **anonym** auth, så Anonymous måste också slås på. Storage avstängt (kräver Blaze) → bilduppladdning (A5) fungerar inte under testperioden. Testning lokalt på localhost, Netlify ej uppsatt. Firestore-rules måste deployas: `npx firebase deploy --only firestore`.
 - Bildfunktionen (A5) ignoreras tills vidare enligt användaren.
-- **Nästa: B1** (navigering och vyer). Spår B kan göras med Sonnet.
+- Spår B pågår. Klart: **B1** (PR #21).
+- **Nästa: B2** (uppdragskortet). Spår B kan göras med Sonnet.
 
 ## Struktur
 - `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`, A5: `uploadImg(hh, blob)→path`, `imgUrl(path)` (cachad download-URL), `delImg(path)`, `shrink(file)`).
@@ -36,7 +37,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - `data = { quests, wishes, comments, templates, rewards, redeemed, purchases, meta }`. `store` = `localStore` (demo) eller `firebaseStore` (moln) med `enter, subscribe, add, put, update, remove, setName, setLocked, removeMember, setBought`. Ny samling → lägg i båda stores (default i `data`, `read()`, cloud-`subscribe` `d` + `push()` + loop-listan).
 - Hjälpare: `me()`, `partnerId()`, `nameOf(uid)`, `isMine(q)`, `isFree(q)`, `pts(q)` (♥ = reward + 1 om frivilligt), `deadline(due)`, `localDT(ms)`, `commentsOf(qid)`, `unread(qid)`.
 - A6: `earned(q,u)` (doneBy, annars to/takenBy), `balance(u)` (HUD ♥ = mitt saldo), `streak(u)`, `weekStats(u)`.
-- UI: `render()` → `renderQuests/renderWishes/renderRewards/renderSettings`. Flikar: Uppdrag, Plan (A9), Önskelista, Belöningar, Hushåll. `questCard(q)`, `itemList(q)`, `pushCard()`.
+- UI: `render()` → `renderQuests/renderWishes/renderRewards/renderSettings`. Flikar (B1): Idag (`today`), Uppdrag (`quests`), Hemmet (`home`), Önskelista (`wishes`), Mer (`data-tab=more` → senaste av `MORE = plan/rewards/settings`, variabel `more`). Mer-vyer har `moreSeg()` (`data-more` = cal/map/rewards/settings). `section(title, list, cls)` = rubrik + kort. `questCard(q)`, `itemList(q)`, `pushCard()`.
 - `sheet(html, onSubmit, ok='Spara')`: bottom-sheet utanför `#app`; `onSubmit` returnerar `false` = stannar öppen. `chips(name, opts, val)` = chip-väljare + dolt fält.
 - Klick: `data-act` i `switch` längst ned. Klick inne i `.sheet` ignoreras av den globala hanteraren.
 - `notifyNew` (toast vid nytt uppdrag/kommentar), `checkReminders` (var 30 s, dedup `sq-rem-{hh}-{qid}-{at}`), `refreshThread` (live kommentarsheet).
@@ -175,9 +176,14 @@ Nuvarande stil: GTA-inspirerad karta som bakgrund (genererad SVG i `drawMap()`),
 
 **Regel:** inga `style=""`-attribut och inga inline-script (CSP). Allt i `style.css`.
 
-### B1. Navigering och vyer
+### B1. Navigering och vyer ✅ KLAR
+- Gjort: `renderToday()` (datum, klara idag, Försenat → Idag (måste) → Om du hinner (frivilliga idag/utan datum), länk till Uppdrag för resten; + förifyller idag). `renderHome()` (öppna återkommande grupperade på ansvarig `takenBy || to`: Mitt/Partners/Delat; + förifyller `rep: week`). Mer = Kalender/Karta/Belöningar/Hushåll, minns senaste. Planens egen seg borttagen.
+
+<details><summary>Ursprunglig plan</summary>
+
 - Flikar idag: Uppdrag, Önskelista, Hushåll. Förslag: **Idag** (min lista idag + försenat), **Uppdrag** (Till mig / Till partner / Avklarade), **Hemmet** (återkommande + ansvarig), **Önskelista**, **Mer** (kalender, karta, belöningar, inställningar). Max 5 flikar.
 - "Idag" som startvy: försenat (rött) överst, sedan idag, sedan "om du hinner".
+</details>
 
 ### B2. Uppdragskortet
 - Tydligare hierarki: titel, mottagare, typ, deadline-chip, ♥.
