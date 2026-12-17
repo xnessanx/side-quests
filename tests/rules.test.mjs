@@ -2,7 +2,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, arrayUnion, deleteField } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, arrayUnion, deleteField, Timestamp } from 'firebase/firestore';
 
 const HH = 'ABCDEFGHJKLM';
 let env;
@@ -220,4 +220,27 @@ test('doneBy: bara i eget namn', async () => {
   await assertSucceeds(updateDoc(ref('b'), { done: true, doneBy: 'b' }));
   await assertSucceeds(updateDoc(ref('a'), { title: 'Diska' }));
   await assertSucceeds(updateDoc(ref('a'), { done: false, doneBy: null }));
+});
+
+test('hemligt uppdrag: bara skaparen läser före reveal', async () => {
+  await create(); await join('b');
+  const ref = (u, id) => doc(db(u), 'households', HH, 'secrets', id);
+  const sec = (by, ms) => ({ by, title: 'Middag', desc: 'Bokat bord', reveal: Timestamp.fromMillis(ms) });
+  const fut = Date.now() + 864e5, past = Date.now() - 1000;
+  await assertSucceeds(setDoc(ref('a', 's1'), sec('a', fut)));
+  await assertSucceeds(getDoc(ref('a', 's1')));
+  await assertFails(getDoc(ref('b', 's1')));
+  await assertFails(getDoc(ref('x', 's1')));
+  await assertSucceeds(getDocs(query(collection(db('a'), 'households', HH, 'secrets'), where('by', '==', 'a'))));
+  await assertFails(getDocs(collection(db('b'), 'households', HH, 'secrets')));
+  await assertSucceeds(setDoc(ref('a', 's2'), sec('a', past)));
+  await assertSucceeds(getDoc(ref('b', 's2')));
+  await assertFails(setDoc(ref('b', 's1'), sec('b', past)));
+  await assertFails(setDoc(ref('a', 's3'), sec('b', fut)));
+  await assertFails(setDoc(ref('a', 's4'), { ...sec('a', fut), extra: 1 }));
+  await assertFails(setDoc(ref('a', 's5'), { ...sec('a', fut), reveal: 'imorgon' }));
+  await assertSucceeds(updateDoc(ref('a', 's1'), { title: 'Picknick' }));
+  await assertSucceeds(setDoc(doc(db('a'), 'households', HH, 'quests', 's1'), { title: '🎁 Hemligt uppdrag', from: 'a', to: 'b', done: false, sec: true }));
+  await assertFails(setDoc(doc(db('a'), 'households', HH, 'quests', 's6'), { title: 'x', from: 'a', to: 'b', done: false, sec: 'ja' }));
+  await assertSucceeds(deleteDoc(ref('b', 's1')));
 });

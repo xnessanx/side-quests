@@ -29,13 +29,13 @@ const normCode = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
 const fmtCode = c => c.match(/.{1,4}/g)?.join('-') ?? c;
 
 // ---------- Datalager ----------
-let data = { quests: [], wishes: [], comments: [], templates: [], rewards: [], redeemed: [], purchases: {}, meta: {} };
+let data = { quests: [], wishes: [], comments: [], templates: [], rewards: [], redeemed: [], purchases: {}, secrets: {}, meta: {} };
 let store = null;
 
 function localStore(hh) {
   const key = 'sq-data-' + hh;
   const me = profile.uid || 'me-' + uid();
-  const read = () => ({ quests: [], wishes: [], comments: [], templates: [], rewards: [], redeemed: [], purchases: {}, meta: {}, ...JSON.parse(localStorage.getItem(key) || '{}') });
+  const read = () => ({ quests: [], wishes: [], comments: [], templates: [], rewards: [], redeemed: [], purchases: {}, secrets: {}, meta: {}, ...JSON.parse(localStorage.getItem(key) || '{}') });
   const write = d => { localStorage.setItem(key, JSON.stringify(d)); emit(); };
   let cb = () => {};
   const emit = () => cb(read());
@@ -48,7 +48,8 @@ function localStore(hh) {
       write(d);
     },
     subscribe(f) { cb = f; emit(); },
-    add(kind, obj) { const d = read(); d[kind].push({ id: uid(), ...obj }); write(d); },
+    add(kind, obj, id = uid()) { const d = read(); d[kind].push({ id, ...obj }); write(d); },
+    setSecret(id, x) { const d = read(); if (x) d.secrets[id] = x; else delete d.secrets[id]; write(d); },
     put(kind, id, obj) { const d = read(); if (!d[kind].some(o => o.id === id)) d[kind].push({ id, ...obj }); write(d); },
     update(kind, id, patch) { const d = read(); const x = d[kind].find(o => o.id === id); if (x) Object.assign(x, patch); write(d); },
     remove(kind, id) { const d = read(); d[kind] = d[kind].filter(o => o.id !== id); write(d); },
@@ -77,15 +78,29 @@ async function firebaseStore(hh) {
       await fs.updateDoc(root, { members: fs.arrayUnion(me), ['names.' + me]: name });
     },
     subscribe(f) {
-      const d = { quests: [], wishes: [], comments: [], templates: [], rewards: [], redeemed: [], purchases: {}, meta: {} };
-      const push = () => f({ ...d, quests: [...d.quests], wishes: [...d.wishes], comments: [...d.comments], templates: [...d.templates], rewards: [...d.rewards], redeemed: [...d.redeemed] });
+      const d = { quests: [], wishes: [], comments: [], templates: [], rewards: [], redeemed: [], purchases: {}, secrets: {}, meta: {} };
+      const push = () => f({ ...d, secrets: { ...d.secrets }, quests: [...d.quests], wishes: [...d.wishes], comments: [...d.comments], templates: [...d.templates], rewards: [...d.rewards], redeemed: [...d.redeemed] });
       for (const k of ['quests', 'wishes', 'comments', 'templates', 'rewards', 'redeemed'])
-        fs.onSnapshot(col(k), s => { d[k] = s.docs.map(x => ({ id: x.id, ...x.data() })); push(); });
+        fs.onSnapshot(col(k), s => { d[k] = s.docs.map(x => ({ id: x.id, ...x.data() })); push(); if (k === 'quests') reveal(); });
+      // A7: egna hemligheter live; partnerns hämtas en gång när deadline-dagen kommit (rules nekar innan).
+      const sec = x => ({ title: x.title, desc: x.desc || '', reveal: x.reveal.toMillis() });
+      fs.onSnapshot(fs.query(col('secrets'), fs.where('by', '==', me)), s => {
+        for (const [k, v] of Object.entries(d.secrets)) if (v.mine) delete d.secrets[k];
+        s.docs.forEach(x => { d.secrets[x.id] = { ...sec(x.data()), mine: true }; }); push();
+      });
+      const busy = new Set();
+      const reveal = () => d.quests.filter(q => q.sec && q.from !== me && q.due && !d.secrets[q.id] && !busy.has(q.id) && revealAt(q.due) <= Date.now())
+        .forEach(q => { busy.add(q.id); fs.getDoc(fs.doc(col('secrets'), q.id)).then(x => { if (x.exists()) { d.secrets[q.id] = sec(x.data()); push(); } }).catch(() => {}).finally(() => busy.delete(q.id)); });
+      setInterval(reveal, 6e4);
       fs.onSnapshot(fs.query(col('purchases'), fs.where('viewer', '==', me)),
         s => { d.purchases = Object.fromEntries(s.docs.map(x => [x.id, true])); push(); });
       fs.onSnapshot(root, s => { d.meta = s.data() || {}; push(); }, () => kicked());
     },
-    add(kind, obj) { return fs.setDoc(fs.doc(col(kind), uid()), obj); },
+    add(kind, obj, id = uid()) { return fs.setDoc(fs.doc(col(kind), id), obj); },
+    setSecret(id, x) {
+      const ref = fs.doc(col('secrets'), id);
+      return x ? fs.setDoc(ref, { by: me, title: x.title, desc: x.desc || '', reveal: fs.Timestamp.fromMillis(x.reveal) }) : fs.deleteDoc(ref).catch(() => {});
+    },
     // Deterministiskt id: finns det redan (partnern hann först) nekar rules ändring av from → ignorera.
     put(kind, id, obj) { return fs.setDoc(fs.doc(col(kind), id), obj).catch(() => {}); },
     update(kind, id, patch) { return fs.updateDoc(fs.doc(col(kind), id), patch); },
@@ -272,6 +287,14 @@ const REPS = { day: 'Varje dag', week: 'Varje vecka', '2week': 'Varannan vecka',
 const DAYS = ['Sön', 'Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör'];
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const today = () => ymd(new Date());
+// A7: hemligt uppdrag. Titeln i questen är bara en platshållare; riktig text i data.secrets.
+const SECRET = '🎁 Hemligt uppdrag';
+const revealAt = due => new Date(due + 'T00:00').getTime();
+const secretOf = q => {
+  const s = q.sec && data.secrets[q.id];
+  return s && (q.from === me() || s.reveal <= Date.now()) ? s : null;
+};
+const hidden = q => q.sec && !secretOf(q);
 function nextDue(due, rep) {
   const [y, m, dd] = due.split('-').map(Number), d = new Date(y, m - 1, dd);
   const days = rep.days?.length ? rep.days : null;
@@ -288,7 +311,7 @@ function nextDue(due, rep) {
 }
 // Skapa nästa förekomst när en återkommande blir klar. Id {serie}-{due} → ingen dubblett om båda klickar.
 function spawnNext(q) {
-  if (!q.rep || !q.due) return;
+  if (!q.rep || !q.due || q.sec) return;
   const due = nextDue(q.due, q.rep), ser = q.ser || q.id;
   const to = q.rot && q.to !== 'both' ? (q.to === me() ? partnerId() : me()) || q.to : q.to;
   const n = { title: q.title, cat: q.cat || 'hem', reward: q.reward || 1, kind: q.kind || 'must', to, due, rep: q.rep, ser,
@@ -306,7 +329,11 @@ function questCard(q) {
   const cat = CATS[q.cat] || CATS.hem;
   const from = nameOf(q.from);
   const isNew = !q.done && Date.now() - q.created < 864e5;
-  const mine = isMine(q);
+  const s = secretOf(q), hid = hidden(q);
+  const mine = isMine(q) && !hid;
+  const title = q.sec ? (s ? '🎁 ' + s.title : SECRET) : q.title, desc = q.sec ? s?.desc : q.desc;
+  const secl = !q.sec || q.done ? '' : hid ? `<span>🤫 Avslöjas ${esc(q.due || '')}</span>`
+    : q.from === me() && q.due && revealAt(q.due) > Date.now() ? `<span>🤫 Hemligt till ${esc(q.due)}</span>` : '';
   const toLbl = q.to === 'both' ? 'Båda' : q.to === me() ? 'Mig' : nameOf(q.to);
   const loc = q.loc ? `<span>📍 <a target="_blank" rel="noopener" href="https://maps.google.com/?q=${encodeURIComponent(q.loc)}">${esc(q.loc)}</a></span>` : '';
   const due = q.due ? `<span>⏱ ${esc(q.due)}</span>` : '';
@@ -326,12 +353,12 @@ function questCard(q) {
     </div>
     <div class="card ${q.done ? 'done' : ''}">
       ${isNew ? '<div class="badge-new">NEW QUEST</div>' : ''}
-      <div class="head"><div class="letter">${esc(from[0] || '?').toUpperCase()}</div><h3>${esc(q.title)}</h3></div>
+      <div class="head"><div class="letter">${esc(from[0] || '?').toUpperCase()}</div><h3>${esc(title)}</h3></div>
       <p class="desc">Till: ${esc(toLbl)} · ${isFree(q) ? '<span class="kind free">Om du hinner</span>' : '<span class="kind must">Måste</span>'}</p>
       <p class="appr"><span class="p">+${'♥'.repeat(Math.min(pts(q), 5))}</span> ${esc(from)} kommer uppskatta detta</p>
-      ${q.desc ? `<p class="desc">${esc(q.desc)}</p>` : ''}
+      ${desc ? `<p class="desc">${esc(desc)}</p>` : ''}
       ${q.img || q.doneImg ? `<div class="imgs">${imgTag(q.img, 'Bild')}${imgTag(q.doneImg, 'Klart-bild')}</div>` : ''}
-      ${loc || due || rem || repl || took ? `<div class="meta">${took}${loc}${due}${repl}${rem}</div>` : ''}
+      ${secl || loc || due || rem || repl || took ? `<div class="meta">${secl}${took}${loc}${due}${repl}${rem}</div>` : ''}
       ${prop}
       ${q.list || q.items?.length ? itemList(q) : ''}
       <div class="actions">
@@ -341,7 +368,7 @@ function questCard(q) {
           : mine ? `<button class="btn" data-act="done" data-id="${q.id}">✓ Klart</button>${store?.mode !== 'cloud' ? '' : `<label class="btn ghost" aria-label="Klart med bild">📷<input type="file" accept="image/*" hidden data-doneimg="${q.id}"></label>`}` : ''}
         ${!q.done && mine ? `<button class="btn ghost" data-act="${q.takenBy ? 'drop' : 'take'}" data-id="${q.id}">${q.takenBy ? 'Släpp' : '🙋 Jag tar den'}</button>` : ''}
         ${!q.done && mine && q.from !== me() && !q.prop ? `<button class="btn ghost" data-act="prop" data-id="${q.id}">📅 Annan dag</button>` : ''}
-        <button class="btn ghost" data-act="tpl" data-id="${q.id}" aria-label="Spara som mall">📋</button>
+        ${q.sec ? '' : `<button class="btn ghost" data-act="tpl" data-id="${q.id}" aria-label="Spara som mall">📋</button>`}
         ${q.from === me() ? `<button class="btn ghost" data-act="edit" data-id="${q.id}">Ändra</button>` : ''}
         ${q.from === me() || q.done ? `<button class="btn ghost" data-act="del" data-id="${q.id}">Ta bort</button>` : ''}
       </div>
@@ -549,8 +576,9 @@ function questForm(q = {}) {
       `<span><button type="button" data-tpl="${t.id}">${CATS[t.cat]?.i || ''} ${esc(t.title)}</button><button type="button" class="x" data-tdel="${t.id}" aria-label="Ta bort mall">✕</button></span>`).join('')}</div>` : ''}
     <label>Till</label>${chips('to', opts, cur)}
     <label>Typ</label>${chips('kind', [['must', '❗ Måste'], ['free', '🌿 Om du hinner (+1 ♥)']], q.kind || 'must')}
-    <label>Uppdrag</label><input name="title" required maxlength="60" placeholder="Hämta kemtvätten" value="${esc(q.title)}">
-    <label>Beskrivning</label><textarea name="desc" placeholder="Snälla snälla">${esc(q.desc)}</textarea>
+    <label>Uppdrag</label><input name="title" required maxlength="60" placeholder="Hämta kemtvätten" value="${esc(q.sec ? secretOf(q)?.title : q.title)}">
+    <label>Beskrivning</label><textarea name="desc" placeholder="Snälla snälla">${esc(q.sec ? secretOf(q)?.desc : q.desc)}</textarea>
+    ${pid ? `<label class="day"><input type="checkbox" name="sec" ${q.sec ? 'checked' : ''}> 🤫 Hemligt – ${esc(nameOf(pid))} ser bara "${SECRET}" tills dagen kommer</label>` : ''}
     <label>Kategori</label>${chips('cat', Object.entries(CATS).map(([k, c]) => [k, c.i + ' ' + c.n]), q.cat || 'hem')}
     <div class="row">
       <div><label>Senast</label><input type="date" name="due" value="${esc(q.due)}"></div>
@@ -589,14 +617,22 @@ function questForm(q = {}) {
     delete o.remat; delete o.remh; delete o.remto;
     if (at && remTo === me()) askNotify();
     o.title = o.title.trim(); o.reward = +o.reward;
+    const sec = o.sec === 'on'; delete o.sec;
+    if (sec && !o.due) { toast('Hemligt uppdrag behöver ett datum'); return false; }
+    if (sec && o.rep) { toast('Hemligt uppdrag kan inte vara återkommande'); return false; }
+    const secret = sec ? { title: o.title, desc: o.desc, reveal: revealAt(o.due) } : null;
+    if (sec) { o.title = SECRET; o.desc = ''; o.sec = true; } else if (q.sec) o.sec = false;
     o.to = o.to === 'both' ? 'both' : o.to === 'partner' ? pid : me();
-    if (!q.id && q.items?.length) { o.items = q.items.map(t => ({ t, d: false })); if (q.list) o.list = true; }
+    if (!q.id && !sec && q.items?.length) { o.items = q.items.map(t => ({ t, d: false })); if (q.list) o.list = true; }
     const save = async () => {
       const img = await upload(file);
       if (img || (noimg && q.img)) { o.img = img; delImg(q.img); }
+      // Hemligheten skrivs före questen så partnern aldrig ser en quest utan skydd.
+      const id = q.id || uid();
+      if (sec || q.sec) await store.setSecret(id, secret);
       if (q.id) return store.update('quests', q.id, o);
       if (img) o.img = img; else delete o.img;
-      await store.add('quests', { ...o, from: me(), done: false, status: 'new', created: Date.now() }); toast('📍 Uppdrag skapat');
+      await store.add('quests', { ...o, from: me(), done: false, status: 'new', created: Date.now() }, id); toast(sec ? '🤫 Hemligt uppdrag skapat' : '📍 Uppdrag skapat');
     };
     save().catch(() => toast('Kunde inte spara'));
   });
@@ -694,6 +730,7 @@ document.addEventListener('click', e => {
     case 'del': if (confirm('Ta bort uppdraget?')) {
       store.remove('quests', id);
       delImg(q.img); delImg(q.doneImg);
+      if (q.sec) store.setSecret(id, null);
       commentsOf(id).forEach(c => store.remove('comments', c.id));
       localStorage.removeItem(readKey(id));
     } return;

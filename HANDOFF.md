@@ -12,7 +12,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Säg till användaren när appen fått mer funktionalitet (kort statuslista) så hen kan testa.
 - Git: repo `xnessanx/side-quests`, klonat i `/home/user/side-quests`, branch `ccr-78fde105-2rrn7g`. Commit- och PR-footer enligt systemets attribution-reminder.
 - **Efter varje merge:** `git fetch && git reset --hard origin/main && git push -f origin HEAD:ccr-78fde105-2rrn7g`. Annars ligger gamla commits kvar på remote och nästa PR blir fel (det hände med PR #3).
-- Röktesta i demoläge med Playwright: `VITE_DEMO=1 npm run build && npx vite preview --port 4173`, fyll `#su-name`, klicka `[data-setup=create]`. Demo = localStorage, ingen Firebase.
+- Röktesta i demoläge med Playwright: `VITE_DEMO=1 npm run build && npx vite preview --port 4173`, fyll `#su-name`, klicka `[data-setup=create]`. Nytt uppdrag går som standard till partnern → syns under `[data-filter=sent]`. Demo = localStorage, ingen Firebase.
 - Repot `xnessanx/claude` är inte relevant.
 - **Kontext/limit:** Säg till användaren (med push-notis) att cleara chatten efter ca 2 PR:er eller när kontexten känns tung. Uppdatera alltid denna fil först, så räcker hänvisningen ovan.
 
@@ -20,10 +20,11 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Fas 1 klar: Vite, PWA, Netlify, anonym auth, hushåll, rules, rules-tester.
 - Fas 2 klar (PR #2, #4–#8): mottagare Mig/Partner/Båda, typ Måste/Om du hinner, kategori Hämta/lämna, inköpslista, kommentarer, påminnelser, push (FCM + `functions/`).
 - Push är **inte deployad**: kräver VAPID-nyckel (`VITE_FIREBASE_VAPID_KEY`), Blaze-plan och `firebase deploy --only firestore,functions` (se README).
-- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13), **A5** (PR #14), **A6** (PR #15).
+- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13), **A5** (PR #14), **A6** (PR #15), **A7** (PR #17).
 - Storage är **inte deployad**: aktivera Storage i konsolen + `firebase deploy --only storage` (se README).
 - **Firebase uppsatt:** projekt `side-quests-56792` (Spark). Config hårdkodad i `src/firebase.js` (env skriver över, `VITE_DEMO=1` = demo), `.firebaserc` pekar på projektet. Auth: Email/Password + Google påslagna i konsolen – appen använder **anonym** auth, så Anonymous måste också slås på. Storage avstängt (kräver Blaze) → bilduppladdning (A5) fungerar inte under testperioden. Testning lokalt på localhost, Netlify ej uppsatt. Firestore-rules måste deployas: `npx firebase deploy --only firestore`.
-- **Nästa: A7** (hemligt kärleksuppdrag).
+- Bildfunktionen (A5) ignoreras tills vidare enligt användaren.
+- **Nästa: A8** (önskelista utökad).
 
 ## Struktur
 - `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`, A5: `uploadImg(hh, blob)→path`, `imgUrl(path)` (cachad download-URL), `delImg(path)`, `shrink(file)`).
@@ -39,6 +40,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - `sheet(html, onSubmit, ok='Spara')`: bottom-sheet utanför `#app`; `onSubmit` returnerar `false` = stannar öppen. `chips(name, opts, val)` = chip-väljare + dolt fält.
 - Klick: `data-act` i `switch` längst ned. Klick inne i `.sheet` ignoreras av den globala hanteraren.
 - `notifyNew` (toast vid nytt uppdrag/kommentar), `checkReminders` (var 30 s, dedup `sq-rem-{hh}-{qid}-{at}`), `refreshThread` (live kommentarsheet).
+- A7: `SECRET` (platshållartitel), `revealAt(due)`, `secretOf(q)` (null om dold), `hidden(q)`. `store.setSecret(id, {title,desc,reveal}|null)`, `store.add(kind, obj, id?)`. Moln: egna hemligheter via query `by == me`, partnerns via `getDoc` när `revealAt(due) <= nu` (koll vid quest-snapshot + varje minut).
 - localStorage-nycklar: `sq-profile`, `sq-data-{hh}` (demo), `sq-read-{hh}-{qid}`, `sq-rem-…`, `sq-push`.
 
 ## Datamodell (Firestore)
@@ -53,6 +55,8 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - `households/{h}/comments/{id}`: `{ q, by, text, at }` (hasOnly, by == uid, 1–500 tecken, ingen update, medlem får radera).
 - `households/{h}/tokens/{uid}`: `{ token, at }` (bara ägaren).
 - `households/{h}/wishes/{id}`: `{ title, link, price, note, owner, created }` (**hasOnly** – nya fält kräver rules-ändring).
+- `households/{h}/quests` har även `sec?:bool` (A7). Hemlig quest har `title = '🎁 Hemligt uppdrag'`, `desc = ''`, kräver `due`, ej återkommande, inga rader från mall.
+- `households/{h}/secrets/{questId}`: `{ by, title, desc, reveal: Timestamp }` (hasOnly, by == uid; läs bara by eller efter reveal; update bara by; medlem raderar).
 - `households/{h}/templates/{id}`: `{ title, desc?, cat, kind, reward, items?:[string], list?, by, created }` (**hasOnly**, by == uid, ingen update, medlem raderar).
 - `households/{h}/purchases/{wishId}`: `{ viewer, at }` – ägaren kan aldrig läsa.
 - `households/{h}/rewards/{id}`: `{ title, cost(1–99 int), by, created }` (hasOnly, ägaren ändrar, medlem raderar).
@@ -104,6 +108,8 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 
 <details><summary>Ursprunglig plan</summary>
 
+- `households/{h}/quests` har även `sec?:bool` (A7). Hemlig quest har `title = '🎁 Hemligt uppdrag'`, `desc = ''`, kräver `due`, ej återkommande, inga rader från mall.
+- `households/{h}/secrets/{questId}`: `{ by, title, desc, reveal: Timestamp }` (hasOnly, by == uid; läs bara by eller efter reveal; update bara by; medlem raderar).
 - `households/{h}/templates/{id}`: `{ title, cat, kind, reward, items?, by }`. Rules + tester. "Spara som mall" från uppdrag, välj mall överst i `questForm`.
 </details>
 
@@ -129,9 +135,14 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Streak: dagar i rad med minst ett klart uppdrag (från `doneAt`). Veckosammanfattning: klara per person, ♥, vanligaste kategori.
 </details>
 
-### A7. Hemligt kärleksuppdrag (Fas 4)
+### A7. Hemligt kärleksuppdrag ✅ KLAR
+- Gjort: kryssruta "🤫 Hemligt" i `questForm` (kräver datum, ej återkommande). Hemligheten skrivs före questen. Mottagaren ser "🎁 Hemligt uppdrag · 🤫 Avslöjas {datum}" utan knappar (utom 💬) tills dagen; skaparen ser riktig titel + "🤫 Hemligt till". 📋 dold för hemliga. Ta bort raderar hemligheten. Push från functions visar platshållartiteln.
+
+<details><summary>Ursprunglig plan</summary>
+
 - **Kan inte** döljas med ett fält – mottagaren kan läsa hela dokumentet. Lägg titel/beskrivning i `households/{h}/secrets/{questId}` med `allow read: if resource.data.by == uid() || request.time >= resource.data.reveal` (`reveal` = timestamp för deadline-dagen 00:00). Questen visar "🎁 Hemligt uppdrag" tills dess.
 - Tester för båda fallen.
+</details>
 
 ### A8. Önskelista utökad (Fas 4)
 - Nya fält `occ` (tillfälle) och `prio` (1–3). **Uppdatera `hasOnly` i `validWish`.**
