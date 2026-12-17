@@ -49,7 +49,7 @@ service cloud.firestore {
       match /quests/{q} {
         function validQuest(d) {
           return d.title is string && d.title.size() > 0 && d.title.size() <= 60
-            && d.to in hhData(h).members
+            && (d.to == 'both' || d.to in hhData(h).members)
             && str(d, 'desc', 1000) && str(d, 'loc', 200);
         }
         allow read: if isMember(h);
