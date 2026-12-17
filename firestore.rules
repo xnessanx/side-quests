@@ -76,7 +76,8 @@ service cloud.firestore {
               && d.prop.keys().hasOnly(['due', 'by'])
               && d.prop.due is string && d.prop.due.size() <= 10))
             && imgPath(d, 'img') && imgPath(d, 'doneImg')
-            && (!('doneBy' in d) || d.doneBy == null || d.doneBy in hhData(h).members);
+            && (!('doneBy' in d) || d.doneBy == null || d.doneBy in hhData(h).members)
+            && (!('sec' in d) || d.sec == null || d.sec is bool);
         }
         // A5: bildfält = sökväg i Storage inom detta hushåll, eller null.
         function imgPath(d, k) {
@@ -143,6 +144,21 @@ service cloud.firestore {
         allow create: if isMember(h) && validWish(request.resource.data);
         allow update: if isMember(h) && resource.data.owner == uid() && validWish(request.resource.data);
         allow delete: if isMember(h) && (resource.data.owner == uid() || !(resource.data.owner in hhData(h).members));
+      }
+
+      // A7: hemligt uppdrag. Titel/beskrivning ligger här (inte i questen) och kan bara läsas
+      // av skaparen tills reveal (deadline-dagen 00:00). Doc-id = questens id.
+      match /secrets/{s} {
+        function validSecret(d) {
+          return d.keys().hasOnly(['by', 'title', 'desc', 'reveal'])
+            && d.by == uid()
+            && d.title is string && d.title.size() > 0 && d.title.size() <= 60
+            && str(d, 'desc', 1000) && d.reveal is timestamp;
+        }
+        allow read: if isMember(h) && (resource.data.by == uid() || request.time >= resource.data.reveal);
+        allow create: if isMember(h) && validSecret(request.resource.data);
+        allow update: if isMember(h) && resource.data.by == uid() && validSecret(request.resource.data);
+        allow delete: if isMember(h);
       }
 
       // A4: mallar, delade i hushållet. Raderna i items är bara text.
