@@ -61,6 +61,11 @@ service cloud.firestore {
         allow delete: if isMember(h);
       }
 
+      // FCM-token per enhet. Bara ägaren skriver/läser; Cloud Functions läser via admin.
+      match /tokens/{u} {
+        allow read, write: if isMember(h) && u == uid();
+      }
+
       match /comments/{c} {
         allow read: if isMember(h);
         allow create: if isMember(h)

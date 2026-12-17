@@ -10,7 +10,8 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 
 ## Status
 - **Fas 1 klar** (PR #4 mergad, PR #5 öppen): Vite-projekt, env-config, PWA, Netlify-headers, anonym auth, hushåll, Firestore rules, rules-tester.
-- **Nästa: Fas 2.**
+- Fas 2 klar (PR #2, #4–#8): mottagare, typ Måste/Om du hinner, inköpslista, kommentarer, påminnelser, push (functions/ – deploy enligt README).
+- **Nästa: Fas 3.**
 
 ## Struktur (`side-quests/`)
 - `index.html`, `src/main.js` (hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css`, `src/firebase.js` (`fb()` → `{ fs, db, uid }`, anonym inloggning; `hasCloud()`).
