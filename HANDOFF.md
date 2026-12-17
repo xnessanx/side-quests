@@ -24,11 +24,11 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Storage är **inte deployad**: aktivera Storage i konsolen + `firebase deploy --only storage` (se README).
 - **Firebase uppsatt:** projekt `side-quests-56792` (Spark). Config hårdkodad i `src/firebase.js` (env skriver över, `VITE_DEMO=1` = demo), `.firebaserc` pekar på projektet. Auth: Email/Password + Google påslagna i konsolen – appen använder **anonym** auth, så Anonymous måste också slås på. Storage avstängt (kräver Blaze) → bilduppladdning (A5) fungerar inte under testperioden. Testning lokalt på localhost, Netlify ej uppsatt. Firestore-rules måste deployas: `npx firebase deploy --only firestore`.
 - Bildfunktionen (A5) ignoreras tills vidare enligt användaren.
-- Spår B pågår. Klart: **B1** (PR #21), **B2** (PR #22), **B3** (PR #23).
-- **Nästa: B4** (tema, läsbarhet, tillgänglighet). Spår B kan göras med Sonnet.
+- Spår B pågår. Klart: **B1** (PR #21), **B2** (PR #22), **B3** (PR #23), **B4** (PR #24).
+- **Nästa: B5** (små förbättringar). Spår B kan göras med Sonnet.
 
 ## Struktur
-- `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`, A5: `uploadImg(hh, blob)→path`, `imgUrl(path)` (cachad download-URL), `delImg(path)`, `shrink(file)`).
+- `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~200 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`, A5: `uploadImg(hh, blob)→path`, `imgUrl(path)` (cachad download-URL), `delImg(path)`, `shrink(file)`).
 - `public/`: `_headers` (CSP utan unsafe-inline → **inga `style=""`-attribut**, använd CSS-klasser), `manifest.webmanifest`, `sw.js` (nätverk först, push, notificationclick), `icon.svg`.
 - `firestore.rules`, `storage.rules`, `firestore.indexes.json`, `firebase.json`, `tests/rules.test.mjs`, `functions/index.js` (onQuestCreated, onQuestDone, onComment, reminders var 5:e min).
 - Kommandon: `npm run build`, `npm run test:rules` (emulator firestore+storage; firebase-tools låst till v14 p.g.a. Java 21), `node --check functions/index.js`.
@@ -206,10 +206,15 @@ Nuvarande stil: GTA-inspirerad karta som bakgrund (genererad SVG i `drawMap()`),
 - Mallar som chips överst.
 </details>
 
-### B4. Tema, läsbarhet, tillgänglighet (Fas 5)
+### B4. Tema, läsbarhet, tillgänglighet ✅ KLAR
+- Gjort: `ui = {theme:'auto'|'light'|'dark', text:''|'lg'}` i localStorage `sq-ui`, `applyUi()` sätter `data-theme` (alltid light/dark) och `data-text=lg` på `<html>` + `meta[theme-color]`, följer `prefers-color-scheme` vid auto. Kort "Utseende" i Hushåll (`data-act=uitheme/uitext`). CSS-variabler: `--ink` (fast navy), `--on-pink` (text på rosa), `--panel`, `--line`, `--line2`, `--red`, `--red-t`, `--focus`; ljust tema överskriver dem i `:root[data-theme=light]`. **Använd variablerna, inga hårdkodade rgba/navy-text.** Stor text = `zoom: 1.15` på `#app`, nav, sheet, fab, toast (kartor nollställs). Kontrast AA kontrollerad. Tryckytor ≥ 44 px, `:focus-visible`, `prefers-reduced-motion`, aria-labels (fab, ☐, ✕, 💬, HUD, nav-ikoner aria-hidden). `.sr` = skärmläsartext. Fix: `.today`-regeln krockade med `.tag.due.today` → nu `div.today`. Ghost-knappar har `--panel`-bakgrund.
+
+<details><summary>Ursprunglig plan</summary>
+
 - Ljust/mörkt tema (`prefers-color-scheme` + manuellt val, `data-theme` på `<html>`).
 - Större text-läge. Kontrast WCAG AA (kolla liten text och `--muted`).
 - Tryckytor ≥ 44 px, `aria-label` på ikonknappar (✕, ☐, 💬), synlig fokusmarkering.
+</details>
 
 ### B5. Små förbättringar
 - Tomlägen per vy.

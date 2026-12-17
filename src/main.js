@@ -22,6 +22,19 @@ let profile = JSON.parse(localStorage.getItem(P_KEY) || 'null');
 if (profile && !profile.hh) profile = null; // gammal crew/roll-profil från demon
 const saveProfile = () => localStorage.setItem(P_KEY, JSON.stringify(profile));
 
+// ---------- Utseende (B4): tema och textstorlek, per telefon ----------
+const UI_KEY = 'sq-ui';
+let ui = JSON.parse(localStorage.getItem(UI_KEY) || '{}');
+const darkMq = matchMedia('(prefers-color-scheme: dark)');
+function applyUi() {
+  const d = document.documentElement, dark = ui.theme === 'dark' || (ui.theme !== 'light' && darkMq.matches);
+  d.dataset.theme = dark ? 'dark' : 'light';
+  if (ui.text === 'lg') d.dataset.text = 'lg'; else delete d.dataset.text;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#141a3d' : '#ffffff');
+}
+applyUi();
+darkMq.addEventListener?.('change', applyUi);
+
 // Hushållskod: 12 tecken utan förväxlingsbara tecken (32^12 ≈ 60 bitar).
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const genCode = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => ABC[b & 31]).join('');
@@ -264,13 +277,13 @@ function render() {
   $('#app').innerHTML = `
     <div class="hud">
       <div class="brand">SIDE QUESTS</div>
-      <div class="stats"><span><b>♥</b> ${hearts}</span><span><b>📍</b> ${open}</span></div>
+      <div class="stats"><span aria-label="Ditt saldo: ${hearts} hjärtan"><b aria-hidden="true">♥</b> ${hearts}</span><span aria-label="${open} öppna uppdrag till dig"><b aria-hidden="true">📍</b> ${open}</span></div>
     </div>
     ${MORE.includes(tab) ? moreSeg() : ''}${body}
-    ${tab !== 'settings' ? `<button class="fab" data-act="new">+</button>` : ''}
-    <nav class="tabs">
+    ${tab !== 'settings' ? `<button class="fab" data-act="new" aria-label="Nytt uppdrag">+</button>` : ''}
+    <nav class="tabs" aria-label="Huvudmeny">
       ${[['today', '☀️', 'Idag'], ['quests', '📍', 'Uppdrag'], ['home', '🏠', 'Hemmet'], ['wishes', '🎁', 'Önskelista'], ['more', '☰', 'Mer']]
-        .map(([k, i, n]) => `<button data-tab="${k}" class="${tab === k || (k === 'more' && MORE.includes(tab)) ? 'on' : ''}"><span class="i">${i}</span>${n}</button>`).join('')}
+        .map(([k, i, n]) => `<button data-tab="${k}" class="${tab === k || (k === 'more' && MORE.includes(tab)) ? 'on' : ''}"><span class="i" aria-hidden="true">${i}</span>${n}</button>`).join('')}
     </nav>`;
   showImgs();
   if (tab === 'plan' && filter === 'map') drawPlanMap();
@@ -421,7 +434,7 @@ function questCard(q) {
       <div class="actions">
         ${doneBtn}${q.done || !mine || store?.mode !== 'cloud' ? '' : `<label class="btn ghost" aria-label="Klart med bild">📷<input type="file" accept="image/*" hidden data-doneimg="${q.id}"></label>`}
         ${q.done ? `<button class="btn ghost" data-act="undo" data-id="${q.id}">Ångra</button>` : ''}
-        <button class="btn ghost" data-act="comments" data-id="${q.id}">💬 ${n}${u ? ` <span class="unread">${u}</span>` : ''}</button>
+        <button class="btn ghost" data-act="comments" data-id="${q.id}" aria-label="Kommentarer: ${n}${u ? `, ${u} olästa` : ''}">💬 ${n}${u ? ` <span class="unread">${u}</span>` : ''}</button>
         ${!q.done && mine ? `<button class="btn ghost" data-act="${q.takenBy ? 'drop' : 'take'}" data-id="${q.id}">${q.takenBy ? 'Släpp' : '🙋 Jag tar den'}</button>` : ''}
         ${!q.done && mine && q.from !== me() && !q.prop ? `<button class="btn ghost" data-act="prop" data-id="${q.id}">📅 Annan dag</button>` : ''}
         ${q.sec ? '' : `<button class="btn ghost" data-act="tpl" data-id="${q.id}" aria-label="Spara som mall">📋</button>`}
@@ -435,8 +448,8 @@ function questCard(q) {
 function itemList(q) {
   const items = q.items || [];
   return `<ul class="items">${items.map((it, i) => `<li class="${it.d ? 'on' : ''}">
-    <button class="tick" data-act="tick" data-id="${q.id}" data-i="${i}">${it.d ? '☑' : '☐'}</button><span>${esc(it.t)}</span>
-    <button class="x" data-act="rmitem" data-id="${q.id}" data-i="${i}" aria-label="Ta bort">✕</button></li>`).join('')}</ul>
+    <button class="tick" data-act="tick" data-id="${q.id}" data-i="${i}" aria-pressed="${!!it.d}" aria-label="${it.d ? 'Avbocka' : 'Bocka av'}: ${esc(it.t)}">${it.d ? '☑' : '☐'}</button><span>${esc(it.t)}</span>
+    <button class="x" data-act="rmitem" data-id="${q.id}" data-i="${i}" aria-label="Ta bort ${esc(it.t)}">✕</button></li>`).join('')}</ul>
     ${!q.done && items.length < 50 ? `<button class="btn ghost small" data-act="additem" data-id="${q.id}">+ Rad</button>` : ''}`;
 }
 
@@ -627,6 +640,14 @@ function renderSettings() {
     <p class="small">${store?.mode === 'cloud' ? '🟢 Synkas via molnet' : '🟠 DEMO-läge: sparas bara på den här telefonen. Ta bort VITE_DEMO=1 för synk.'}</p>
   </div>
   ${pushCard()}
+  <div class="card m-b">
+    <h3>Utseende</h3>
+    <label id="ui-th">Tema</label><div class="chips" role="group" aria-labelledby="ui-th">${[['auto', 'Som telefonen'], ['light', '☀️ Ljust'], ['dark', '🌙 Mörkt']]
+      .map(([k, n]) => `<button data-act="uitheme" data-id="${k}" class="${(ui.theme || 'auto') === k ? 'on' : ''}" aria-pressed="${(ui.theme || 'auto') === k}">${n}</button>`).join('')}</div>
+    <label id="ui-tx">Textstorlek</label><div class="chips" role="group" aria-labelledby="ui-tx">${[['', 'Normal'], ['lg', 'Större']]
+      .map(([k, n]) => `<button data-act="uitext" data-id="${k}" class="${(ui.text || '') === k ? 'on' : ''}" aria-pressed="${(ui.text || '') === k}">${n}</button>`).join('')}</div>
+    <p class="small">Gäller bara den här telefonen.</p>
+  </div>
   <div class="card m-b">
     <h3>Backup</h3>
     <p class="small">Ladda ner allt (uppdrag, önskningar, kommentarer, mallar, belöningar) som JSON. Köpt-status och notis-tokens tas inte med.</p>
@@ -939,6 +960,9 @@ document.addEventListener('click', e => {
       profile.name = $('#s-name').value.trim().slice(0, 40) || profile.name; saveProfile();
       store.setName(profile.name); return toast('Sparat');
     }
+    case 'uitheme': case 'uitext':
+      ui[t.dataset.act === 'uitheme' ? 'theme' : 'text'] = t.dataset.id;
+      localStorage.setItem(UI_KEY, JSON.stringify(ui)); applyUi(); return render();
     case 'leave': if (confirm('Logga ut från hushållet på den här telefonen? (Inget raderas)')) { profile = null; localStorage.removeItem(P_KEY); location.reload(); }
   }
 });
