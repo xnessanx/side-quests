@@ -1,0 +1,64 @@
+// Kör: npm run test:rules  (startar Firestore-emulatorn)
+import { test, before, after, beforeEach } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, arrayUnion } from 'firebase/firestore';
+
+const HH = 'ABCDEFGHJKLM';
+let env;
+const db = u => env.authenticatedContext(u).firestore();
+const hh = u => doc(db(u), 'households', HH);
+const create = () => setDoc(hh('a'), { members: ['a'], names: { a: 'Anna' }, locked: false });
+const join = u => updateDoc(hh(u), { members: arrayUnion(u), ['names.' + u]: 'Bo' });
+
+before(async () => {
+  env = await initializeTestEnvironment({ projectId: 'sq-test', firestore: { rules: readFileSync('firestore.rules', 'utf8') } });
+});
+after(() => env.cleanup());
+beforeEach(() => env.clearFirestore());
+
+test('skapa hushåll: kort kod nekas, ej inloggad nekas', async () => {
+  await assertFails(setDoc(doc(db('a'), 'households', 'SHORT'), { members: ['a'], names: { a: 'A' }, locked: false }));
+  await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), 'households', HH), { members: [], names: {}, locked: false }));
+  await assertFails(setDoc(hh('a'), { members: ['a', 'x'], names: { a: 'A' }, locked: false }));
+  await assertSucceeds(create());
+});
+
+test('max 2 medlemmar, list nekas', async () => {
+  await create();
+  await assertSucceeds(join('b'));
+  await assertFails(getDoc(hh('c')));
+  await assertFails(join('c'));
+  await assertFails(getDocs(collection(db('a'), 'households')));
+});
+
+test('låst hushåll går inte att gå med i, lås kräver 2', async () => {
+  await create();
+  await assertFails(updateDoc(hh('a'), { locked: true }));
+  await assertSucceeds(join('b'));
+  await assertFails(updateDoc(hh('b'), { members: ['b'] }));
+  await assertSucceeds(updateDoc(hh('a'), { locked: true }));
+});
+
+test('bara medlemmar läser/skriver uppdrag', async () => {
+  await create(); await join('b');
+  const q = { title: 'Köp kaffe', from: 'a', to: 'b', done: false };
+  await assertSucceeds(setDoc(doc(db('a'), `households/${HH}/quests/q1`), q));
+  await assertFails(setDoc(doc(db('a'), `households/${HH}/quests/q2`), { ...q, from: 'b' }));
+  await assertFails(setDoc(doc(db('a'), `households/${HH}/quests/q3`), { ...q, to: 'x' }));
+  await assertFails(getDoc(doc(db('x'), `households/${HH}/quests/q1`)));
+  await assertSucceeds(getDoc(doc(db('b'), `households/${HH}/quests/q1`)));
+});
+
+test('köpt-status: ägaren kan aldrig läsa', async () => {
+  await create(); await join('b');
+  await assertSucceeds(setDoc(doc(db('a'), `households/${HH}/wishes/w1`), { title: 'Parfym', owner: 'a' }));
+  await assertFails(setDoc(doc(db('a'), `households/${HH}/wishes/w2`), { title: 'X', owner: 'a', bought: true }));
+  await assertFails(setDoc(doc(db('a'), `households/${HH}/purchases/w1`), { viewer: 'a' }));
+  await assertSucceeds(setDoc(doc(db('b'), `households/${HH}/purchases/w1`), { viewer: 'b' }));
+  await assertFails(getDoc(doc(db('a'), `households/${HH}/purchases/w1`)));
+  await assertFails(getDocs(collection(db('a'), `households/${HH}/purchases`)));
+  await assertSucceeds(getDocs(query(collection(db('b'), `households/${HH}/purchases`), where('viewer', '==', 'b'))));
+  await assertFails(updateDoc(doc(db('b'), `households/${HH}/wishes/w1`), { title: 'Hack' }));
+  await assertSucceeds(deleteDoc(doc(db('b'), `households/${HH}/purchases/w1`)));
+});

@@ -1,0 +1,398 @@
+// Side Quests — uppdrag & önskelista för två, synkat via Firebase Firestore.
+import './style.css';
+import { hasCloud, fb } from './firebase.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+const CATS = {
+  hem: { i: '🏠', n: 'Hemmet' },
+  handla: { i: '🛒', n: 'Handla' },
+  mat: { i: '☕', n: 'Mat & fika' },
+  arende: { i: '👕', n: 'Ärenden' },
+  fix: { i: '🔧', n: 'Fixa' },
+  karlek: { i: '🎁', n: 'Kärlek' },
+};
+
+// ---------- Profil (lokalt per telefon) ----------
+const P_KEY = 'sq-profile';
+let profile = JSON.parse(localStorage.getItem(P_KEY) || 'null');
+if (profile && !profile.hh) profile = null; // gammal crew/roll-profil från demon
+const saveProfile = () => localStorage.setItem(P_KEY, JSON.stringify(profile));
+
+// Hushållskod: 12 tecken utan förväxlingsbara tecken (32^12 ≈ 60 bitar).
+const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const genCode = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => ABC[b & 31]).join('');
+const normCode = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+const fmtCode = c => c.match(/.{1,4}/g)?.join('-') ?? c;
+
+// ---------- Datalager ----------
+let data = { quests: [], wishes: [], purchases: {}, meta: {} };
+let store = null;
+
+function localStore(hh) {
+  const key = 'sq-data-' + hh;
+  const me = profile.uid || 'me-' + uid();
+  const read = () => ({ quests: [], wishes: [], purchases: {}, meta: {}, ...JSON.parse(localStorage.getItem(key) || '{}') });
+  const write = d => { localStorage.setItem(key, JSON.stringify(d)); emit(); };
+  let cb = () => {};
+  const emit = () => cb(read());
+  addEventListener('storage', e => e.key === key && emit());
+  return {
+    mode: 'demo', uid: me,
+    async enter(name) {
+      const d = read(); const m = d.meta;
+      m.members = [...new Set([...(m.members || []), me])]; m.names = { ...m.names, [me]: name }; m.locked ??= false;
+      write(d);
+    },
+    subscribe(f) { cb = f; emit(); },
+    add(kind, obj) { const d = read(); d[kind].push({ id: uid(), ...obj }); write(d); },
+    update(kind, id, patch) { const d = read(); const x = d[kind].find(o => o.id === id); if (x) Object.assign(x, patch); write(d); },
+    remove(kind, id) { const d = read(); d[kind] = d[kind].filter(o => o.id !== id); write(d); },
+    setName(name) { const d = read(); d.meta.names[me] = name; write(d); },
+    setLocked(v) { const d = read(); d.meta.locked = v; write(d); },
+    setBought(id, v) { const d = read(); if (v) d.purchases[id] = true; else delete d.purchases[id]; write(d); },
+  };
+}
+
+async function firebaseStore(hh) {
+  const { fs, db, uid: me } = await fb();
+  const root = fs.doc(db, 'households', hh);
+  const col = k => fs.collection(root, k);
+  return {
+    mode: 'cloud', uid: me,
+    async enter(name, creating) {
+      if (creating) return fs.setDoc(root, { members: [me], names: { [me]: name }, locked: false, created: fs.serverTimestamp() });
+      const s = await fs.getDoc(root);
+      if (!s.exists()) throw new Error('not-found');
+      const m = s.data();
+      if (m.members.includes(me)) { if (m.names?.[me] !== name) await fs.updateDoc(root, { ['names.' + me]: name }); return; }
+      await fs.updateDoc(root, { members: fs.arrayUnion(me), ['names.' + me]: name });
+    },
+    subscribe(f) {
+      const d = { quests: [], wishes: [], purchases: {}, meta: {} };
+      const push = () => f({ ...d, quests: [...d.quests], wishes: [...d.wishes] });
+      for (const k of ['quests', 'wishes'])
+        fs.onSnapshot(col(k), s => { d[k] = s.docs.map(x => ({ id: x.id, ...x.data() })); push(); });
+      fs.onSnapshot(fs.query(col('purchases'), fs.where('viewer', '==', me)),
+        s => { d.purchases = Object.fromEntries(s.docs.map(x => [x.id, true])); push(); });
+      fs.onSnapshot(root, s => { d.meta = s.data() || {}; push(); });
+    },
+    add(kind, obj) { return fs.setDoc(fs.doc(col(kind), uid()), obj); },
+    update(kind, id, patch) { return fs.updateDoc(fs.doc(col(kind), id), patch); },
+    remove(kind, id) { return fs.deleteDoc(fs.doc(col(kind), id)); },
+    setName(name) { return fs.updateDoc(root, { ['names.' + me]: name }); },
+    setLocked(v) { return fs.updateDoc(root, { locked: v }); },
+    setBought(id, v) {
+      const ref = fs.doc(col('purchases'), id);
+      return v ? fs.setDoc(ref, { viewer: me, at: fs.serverTimestamp() }) : fs.deleteDoc(ref);
+    },
+  };
+}
+
+async function connect() {
+  try {
+    store = hasCloud() ? await firebaseStore(profile.hh) : localStore(profile.hh);
+    profile.uid = store.uid;
+    await store.enter(profile.name, profile.creating);
+  } catch (e) {
+    console.error(e);
+    toast(profile.creating ? 'Kunde inte skapa hushållet – försök igen' : 'Hittade inget öppet hushåll med den koden');
+    profile = null; localStorage.removeItem(P_KEY); return render();
+  }
+  delete profile.creating; saveProfile();
+  let first = true;
+  store.subscribe(d => {
+    if (!first) notifyNew(data, d);
+    first = false;
+    data = d;
+    render();
+  });
+}
+
+function notifyNew(prev, next) {
+  const seen = new Set(prev.quests.map(q => q.id));
+  const fresh = next.quests.filter(q => !seen.has(q.id) && q.to === me());
+  if (fresh.length) { toast('📍 NYTT UPPDRAG: ' + fresh[0].title); navigator.vibrate?.([80, 40, 80]); }
+}
+
+// ---------- UI-state ----------
+let tab = 'quests';
+let filter = 'tome';
+const me = () => profile.uid;
+// Partnerns uid, eller null tills hen gått med (demo-läget har en låtsaspartner).
+const partnerId = () => (data.meta.members || []).find(u => u !== me()) || (store?.mode === 'demo' ? 'demo-partner' : null);
+const nameOf = u => data.meta.names?.[u] || (u === me() ? profile.name : 'Partner');
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3000);
+}
+
+function dueLabel(d) {
+  if (!d) return '';
+  const days = Math.round((new Date(d + 'T00:00') - new Date(new Date().toDateString())) / 864e5);
+  if (days < 0) return 'FÖRSENAD';
+  if (days === 0) return 'IDAG';
+  if (days === 1) return 'IMORGON';
+  return days + ' DGR';
+}
+
+// ---------- Render ----------
+function render() {
+  if (!profile) return renderSetup();
+  const hearts = data.quests.filter(q => q.done && q.to === me()).reduce((s, q) => s + (+q.reward || 1), 0);
+  const open = data.quests.filter(q => !q.done && q.to === me()).length;
+
+  let body = '';
+  if (tab === 'quests') body = renderQuests();
+  else if (tab === 'wishes') body = renderWishes();
+  else body = renderSettings();
+
+  $('#app').innerHTML = `
+    <div class="hud">
+      <div class="brand">SIDE QUESTS</div>
+      <div class="stats"><span><b>♥</b> ${hearts}</span><span><b>📍</b> ${open}</span></div>
+    </div>
+    ${body}
+    ${tab !== 'settings' ? `<button class="fab" data-act="new">+</button>` : ''}
+    <nav class="tabs">
+      ${[['quests', '📍', 'Uppdrag'], ['wishes', '🎁', 'Önskelista'], ['settings', '⚙️', 'Hushåll']]
+        .map(([k, i, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}"><span class="i">${i}</span>${n}</button>`).join('')}
+    </nav>`;
+}
+
+function questCard(q) {
+  const cat = CATS[q.cat] || CATS.hem;
+  const from = nameOf(q.from);
+  const isNew = !q.done && Date.now() - q.created < 864e5;
+  const mine = q.to === me();
+  const loc = q.loc ? `<span>📍 <a target="_blank" rel="noopener" href="https://maps.google.com/?q=${encodeURIComponent(q.loc)}">${esc(q.loc)}</a></span>` : '';
+  const due = q.due ? `<span>⏱ ${esc(q.due)}</span>` : '';
+  return `
+  <div class="quest">
+    <div class="pin">
+      <div class="drop"><span>${cat.i}</span></div><div class="heart">♥</div>
+      ${!q.done && q.due ? `<div class="dist">${dueLabel(q.due)}</div>` : ''}
+    </div>
+    <div class="card ${q.done ? 'done' : ''}">
+      ${isNew ? '<div class="badge-new">NEW QUEST</div>' : ''}
+      <div class="head"><div class="letter">${esc(from[0] || '?').toUpperCase()}</div><h3>${esc(q.title)}</h3></div>
+      <p class="appr"><span class="p">+${'♥'.repeat(Math.min(+q.reward || 1, 5))}</span> ${esc(from)} kommer uppskatta detta</p>
+      ${q.desc ? `<p class="desc">${esc(q.desc)}</p>` : ''}
+      ${loc || due ? `<div class="meta">${loc}${due}</div>` : ''}
+      <div class="actions">
+        ${q.done
+          ? `<button class="btn ghost" data-act="undo" data-id="${q.id}">Ångra</button>`
+          : mine ? `<button class="btn" data-act="done" data-id="${q.id}">✓ Klart</button>` : ''}
+        ${!mine ? `<button class="btn ghost" data-act="edit" data-id="${q.id}">Ändra</button>` : ''}
+        ${!mine || q.done ? `<button class="btn ghost" data-act="del" data-id="${q.id}">Ta bort</button>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderQuests() {
+  let list = data.quests.filter(q =>
+    filter === 'tome' ? q.to === me() && !q.done :
+    filter === 'sent' ? q.from === me() && !q.done : q.done);
+  list.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || b.created - a.created);
+  if (filter === 'done') list.sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  const seg = [['tome', 'Till mig'], ['sent', `Till ${nameOf(partnerId())}`], ['done', 'Avklarade']]
+    .map(([k, n]) => `<button data-filter="${k}" class="${filter === k ? 'on' : ''}">${esc(n)}</button>`).join('');
+  const empty = {
+    tome: ['INGA UPPDRAG', 'Lugnt i stan. Njut medan det varar.'],
+    sent: ['INGA SKICKADE', `Tryck + för att skicka ${esc(nameOf(partnerId()))} på ett uppdrag.`],
+    done: ['INGET KLART ÄN', 'Avklarade uppdrag hamnar här.'],
+  }[filter];
+  return `<div class="seg">${seg}</div>` + (list.length ? list.map(questCard).join('') :
+    `<div class="empty"><div class="title">${empty[0]}</div>${empty[1]}</div>`);
+}
+
+function renderWishes() {
+  const them = partnerId();
+  const card = (w, own) => `
+  <div class="quest">
+    <div class="pin"><div class="drop"><span>${own ? '⭐' : '🎁'}</span></div><div class="heart">♥</div></div>
+    <div class="card ${!own && data.purchases[w.id] ? 'done' : ''}">
+      <div class="head"><div class="letter">${esc(nameOf(w.owner)[0] || '?').toUpperCase()}</div><h3>${esc(w.title)}</h3></div>
+      ${w.note ? `<p class="desc">${esc(w.note)}</p>` : ''}
+      ${w.link || w.price ? `<div class="meta">${w.price ? `<span>💰 ${esc(w.price)}</span>` : ''}${w.link ? `<span>🔗 <a target="_blank" rel="noopener" href="${esc(/^https?:/.test(w.link) ? w.link : 'https://' + w.link)}">Länk</a></span>` : ''}</div>` : ''}
+      <div class="actions">
+        ${own
+          ? `<button class="btn ghost" data-act="wedit" data-id="${w.id}">Ändra</button><button class="btn ghost" data-act="wdel" data-id="${w.id}">Ta bort</button>`
+          : `<button class="btn ${data.purchases[w.id] ? 'ghost' : ''}" data-act="buy" data-id="${w.id}">${data.purchases[w.id] ? 'Ångra köpt' : '🤫 Jag köper den'}</button>`}
+      </div>
+    </div>
+  </div>`;
+  const theirs = data.wishes.filter(w => w.owner === them);
+  const mine = data.wishes.filter(w => w.owner === me());
+  return `
+    <div class="seg"><button data-filter="w-them" class="${filter !== 'w-me' ? 'on' : ''}">${esc(nameOf(them))}s lista</button><button data-filter="w-me" class="${filter === 'w-me' ? 'on' : ''}">Min lista</button></div>
+    ${filter === 'w-me'
+      ? (mine.length ? `<p class="small hint">Du ser aldrig om något är köpt – det är en överraskning 🤫</p>` + mine.map(w => card(w, true)).join('') : `<div class="empty"><div class="title">TOM LISTA</div>Tryck + och lägg till saker du önskar dig.</div>`)
+      : (theirs.length ? theirs.map(w => card(w, false)).join('') : `<div class="empty"><div class="title">INGA ÖNSKNINGAR</div>${esc(nameOf(them))} har inte lagt till något än.</div>`)}`;
+}
+
+function renderSettings() {
+  const m = data.meta, full = (m.members || []).length >= 2;
+  return `
+  <div class="card m-b">
+    <h3>Ert hushåll</h3>
+    <p class="small">Medlemmar: ${(m.members || []).map(u => esc(nameOf(u))).join(' & ') || '–'}${full ? '' : ' (väntar på partner)'}</p>
+    ${m.locked ? `<p class="small">🔒 Låst – ingen fler kan gå med.</p>` : `
+    <p class="small">Dela koden med din partner. Den behövs bara en gång.</p>
+    <div class="code">${esc(fmtCode(profile.hh))}</div>
+    <button class="btn ghost" data-act="share">Dela kod</button>`}
+    ${full ? `<div class="actions"><button class="btn ghost" data-act="lock">${m.locked ? 'Lås upp' : '🔒 Lås hushållet'}</button></div>` : ''}
+    <p class="small">${store?.mode === 'cloud' ? '🟢 Synkas via molnet' : '🟠 DEMO-läge: sparas bara på den här telefonen. Fyll i VITE_FIREBASE_* (se .env.example) för synk.'}</p>
+  </div>
+  <div class="card">
+    <h3>Profil</h3>
+    <label>Ditt namn</label><input id="s-name" maxlength="40" value="${esc(profile.name)}">
+    <div class="actions"><button class="btn" data-act="savename">Spara</button><button class="btn ghost" data-act="leave">Logga ut</button></div>
+  </div>`;
+}
+
+function renderSetup() {
+  $('#app').innerHTML = `
+  <div class="hud"><div class="brand">SIDE QUESTS</div></div>
+  <div class="card">
+    <h3>Välkommen hem</h3>
+    <p class="desc">Skicka uppdrag och önskningar till varandra. En av er skapar hushållet, den andra går med med koden.</p>
+    <label>Ditt namn</label><input id="su-name" maxlength="40" placeholder="Ditt förnamn" autocomplete="given-name">
+    <button class="btn full mt" data-setup="create">🏠 Skapa hushåll</button>
+    <label>Har din partner redan skapat ett?</label>
+    <input id="su-code" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off">
+    <button class="btn ghost full mt" data-setup="join">Gå med med kod</button>
+  </div>`;
+}
+
+// ---------- Formulär ----------
+function sheet(html, onSubmit) {
+  const bg = document.createElement('div');
+  bg.className = 'sheet-bg';
+  bg.innerHTML = `<form class="sheet">${html}<div class="row mt"><button type="button" class="btn ghost full" data-close>Avbryt</button><button class="btn full">Spara</button></div></form>`;
+  document.body.append(bg);
+  const close = () => bg.remove();
+  bg.addEventListener('click', e => { if (e.target === bg || e.target.hasAttribute('data-close')) close(); });
+  bg.querySelector('form').addEventListener('submit', e => { e.preventDefault(); if (onSubmit(new FormData(e.target)) !== false) close(); });
+  bg.querySelectorAll('.chips').forEach(ch => ch.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    ch.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    ch.nextElementSibling.value = b.dataset.v;
+  }));
+  setTimeout(() => bg.querySelector('input')?.focus(), 50);
+}
+
+function chips(name, opts, val) {
+  return `<div class="chips">${opts.map(([v, n]) => `<button type="button" data-v="${v}" class="${v == val ? 'on' : ''}">${n}</button>`).join('')}</div><input type="hidden" name="${name}" value="${esc(val)}">`;
+}
+
+function questForm(q = {}) {
+  const to = q.to || partnerId();
+  if (!to) return toast('Din partner har inte gått med i hushållet än');
+  const them = nameOf(to);
+  sheet(`
+    <h2>${q.id ? 'Ändra uppdrag' : 'Nytt uppdrag till ' + esc(them)}</h2>
+    <label>Uppdrag</label><input name="title" required maxlength="60" placeholder="Hämta kemtvätten" value="${esc(q.title)}">
+    <label>Beskrivning</label><textarea name="desc" placeholder="Snälla snälla">${esc(q.desc)}</textarea>
+    <label>Kategori</label>${chips('cat', Object.entries(CATS).map(([k, c]) => [k, c.i + ' ' + c.n]), q.cat || 'hem')}
+    <div class="row">
+      <div><label>Senast</label><input type="date" name="due" value="${esc(q.due)}"></div>
+      <div><label>Belöning</label>${chips('reward', [[1, '♥'], [2, '♥♥'], [3, '♥♥♥']], q.reward || 1)}</div>
+    </div>
+    <label>Plats (valfritt)</label><input name="loc" placeholder="ICA Maxi, Drottninggatan…" value="${esc(q.loc)}">
+  `, f => {
+    const o = Object.fromEntries(f);
+    o.title = o.title.trim(); o.reward = +o.reward;
+    if (q.id) store.update('quests', q.id, o);
+    else { store.add('quests', { ...o, from: me(), to, done: false, created: Date.now() }); toast('📍 Uppdrag skickat till ' + them); }
+  });
+}
+
+function wishForm(w = {}) {
+  sheet(`
+    <h2>${w.id ? 'Ändra önskning' : 'Ny önskning'}</h2>
+    <label>Vad önskar du dig?</label><input name="title" required maxlength="60" value="${esc(w.title)}">
+    <label>Länk</label><input name="link" type="url" inputmode="url" placeholder="https://" value="${esc(w.link)}">
+    <div class="row"><div><label>Pris</label><input name="price" placeholder="299 kr" value="${esc(w.price)}"></div></div>
+    <label>Anteckning</label><textarea name="note" placeholder="Storlek, färg…">${esc(w.note)}</textarea>
+  `, f => {
+    const o = Object.fromEntries(f);
+    if (w.id) store.update('wishes', w.id, o);
+    else store.add('wishes', { ...o, owner: me(), created: Date.now() });
+  });
+}
+
+function missionPassed(q) {
+  const el = document.createElement('div');
+  el.className = 'passed';
+  el.innerHTML = `<div><div class="big">MISSION PASSED</div><div class="sub">+${'♥'.repeat(+q.reward || 1)} RESPEKT</div></div>`;
+  document.body.append(el);
+  navigator.vibrate?.(200);
+  setTimeout(() => el.remove(), 2700);
+}
+
+// ---------- Händelser ----------
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-tab],[data-filter],[data-act],[data-setup]');
+  if (!t || t.closest('.sheet')) return;
+  if (t.dataset.tab) { tab = t.dataset.tab; filter = tab === 'wishes' ? 'w-them' : 'tome'; return render(); }
+  if (t.dataset.filter) { filter = t.dataset.filter; return render(); }
+  if (t.dataset.setup) {
+    const name = $('#su-name').value.trim().slice(0, 40);
+    if (!name) return toast('Skriv ditt namn först');
+    const creating = t.dataset.setup === 'create';
+    const hh = creating ? genCode() : normCode($('#su-code').value);
+    if (!creating && hh.length < 12) return toast('Koden har 12 tecken');
+    profile = { name, hh, creating };
+    saveProfile(); connect(); return;
+  }
+  const id = t.dataset.id;
+  const q = data.quests.find(x => x.id === id), w = data.wishes.find(x => x.id === id);
+  switch (t.dataset.act) {
+    case 'new': return tab === 'wishes' ? wishForm() : questForm();
+    case 'done': store.update('quests', id, { done: true, doneAt: Date.now() }); return missionPassed(q);
+    case 'undo': return store.update('quests', id, { done: false, doneAt: null });
+    case 'edit': return questForm(q);
+    case 'del': if (confirm('Ta bort uppdraget?')) store.remove('quests', id); return;
+    case 'wedit': return wishForm(w);
+    case 'wdel': if (confirm('Ta bort önskningen?')) store.remove('wishes', id); return;
+    case 'buy': return store.setBought(id, !data.purchases[id]);
+    case 'share': {
+      const text = `Gå med i vårt hushåll i Side Quests! Kod: ${fmtCode(profile.hh)}\n${location.origin}`;
+      return navigator.share ? navigator.share({ text }).catch(() => {}) : navigator.clipboard?.writeText(text).then(() => toast('Kopierat!'));
+    }
+    case 'lock': return store.setLocked(!data.meta.locked).catch(() => toast('Kunde inte ändra låset'));
+    case 'savename': {
+      profile.name = $('#s-name').value.trim().slice(0, 40) || profile.name; saveProfile();
+      store.setName(profile.name); return toast('Sparat');
+    }
+    case 'leave': if (confirm('Logga ut från hushållet på den här telefonen? (Inget raderas)')) { profile = null; localStorage.removeItem(P_KEY); location.reload(); }
+  }
+});
+
+// ---------- Kartbakgrund (genererad, stiliserad stadskarta) ----------
+function drawMap() {
+  let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const W = 1400, H = 2400, out = [];
+  out.push(`<rect width="${W}" height="${H}" fill="#b9c3e6"/>`);
+  out.push(`<g transform="rotate(-28 ${W / 2} ${H / 2})">`);
+  for (let y = -600; y < H + 600; y += 46) for (let x = -600; x < W + 600; x += 34) {
+    const v = r();
+    const fill = v < 0.05 ? '#7fcf7a' : v < 0.75 ? '#8f9bd2' : '#a3aedd';
+    out.push(`<rect x="${x + 4}" y="${y + 4}" width="${26 + (v > .9 ? 34 : 0)}" height="38" fill="${fill}"/>`);
+  }
+  for (let x = -600; x < W + 600; x += 34 * 6) out.push(`<rect x="${x - 3}" y="-600" width="8" height="${H + 1200}" fill="#f3e6a6"/>`);
+  for (let y = -600; y < H + 600; y += 46 * 9) out.push(`<rect x="-600" y="${y - 3}" width="${W + 1200}" height="8" fill="#f3e6a6"/>`);
+  out.push('</g>');
+  out.push(`<path d="M${W} 0 L${W * .82} 0 C ${W * .7} ${H * .3}, ${W * .95} ${H * .5}, ${W * .78} ${H} L${W} ${H} Z" fill="#4aa3dc"/>`);
+  out.push(`<path d="M${W * .82} 0 C ${W * .7} ${H * .3}, ${W * .95} ${H * .5}, ${W * .78} ${H}" fill="none" stroke="#f1dc93" stroke-width="16"/>`);
+  $('#map').innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice">${out.join('')}</svg>`;
+}
+
+drawMap();
+if (profile) connect(); else render();
+if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {});

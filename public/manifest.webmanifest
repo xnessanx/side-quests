@@ -1,0 +1,13 @@
+{
+  "name": "Side Quests",
+  "short_name": "Side Quests",
+  "lang": "sv",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#141a3d",
+  "theme_color": "#141a3d",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
