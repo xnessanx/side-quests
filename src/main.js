@@ -53,6 +53,10 @@ function localStore(hh) {
     remove(kind, id) { const d = read(); d[kind] = d[kind].filter(o => o.id !== id); write(d); },
     setName(name) { const d = read(); d.meta.names[me] = name; write(d); },
     setLocked(v) { const d = read(); d.meta.locked = v; write(d); },
+    removeMember(u) {
+      const d = read(); d.meta.members = d.meta.members.filter(x => x !== u); delete d.meta.names[u]; d.meta.locked = false;
+      d.quests.forEach(q => { if (q.to === u) q.to = 'both'; }); d.wishes = d.wishes.filter(w => w.owner !== u); write(d);
+    },
     setBought(id, v) { const d = read(); if (v) d.purchases[id] = true; else delete d.purchases[id]; write(d); },
   };
 }
@@ -78,13 +82,21 @@ async function firebaseStore(hh) {
         fs.onSnapshot(col(k), s => { d[k] = s.docs.map(x => ({ id: x.id, ...x.data() })); push(); });
       fs.onSnapshot(fs.query(col('purchases'), fs.where('viewer', '==', me)),
         s => { d.purchases = Object.fromEntries(s.docs.map(x => [x.id, true])); push(); });
-      fs.onSnapshot(root, s => { d.meta = s.data() || {}; push(); });
+      fs.onSnapshot(root, s => { d.meta = s.data() || {}; push(); }, () => kicked());
     },
     add(kind, obj) { return fs.setDoc(fs.doc(col(kind), uid()), obj); },
     update(kind, id, patch) { return fs.updateDoc(fs.doc(col(kind), id), patch); },
     remove(kind, id) { return fs.deleteDoc(fs.doc(col(kind), id)); },
     setName(name) { return fs.updateDoc(root, { ['names.' + me]: name }); },
     setLocked(v) { return fs.updateDoc(root, { locked: v }); },
+    // Ta bort partnern (förlorad enhet): platsen blir ledig och koden fungerar igen.
+    async removeMember(u) {
+      await fs.updateDoc(root, { members: [me], ['names.' + u]: fs.deleteField(), locked: false });
+      const ops = [fs.deleteDoc(fs.doc(col('tokens'), u))];
+      for (const q of (await fs.getDocs(fs.query(col('quests'), fs.where('to', '==', u)))).docs) ops.push(fs.updateDoc(q.ref, { to: 'both' }));
+      for (const w of (await fs.getDocs(fs.query(col('wishes'), fs.where('owner', '==', u)))).docs) ops.push(fs.deleteDoc(w.ref));
+      await Promise.allSettled(ops);
+    },
     setBought(id, v) {
       const ref = fs.doc(col('purchases'), id);
       return v ? fs.setDoc(ref, { viewer: me, at: fs.serverTimestamp() }) : fs.deleteDoc(ref);
@@ -112,6 +124,13 @@ async function connect() {
     refreshThread();
     checkReminders();
   });
+}
+
+// Den här enheten har tagits bort ur hushållet (eller koden finns inte längre).
+function kicked() {
+  if (!profile) return;
+  profile = null; localStorage.removeItem(P_KEY);
+  toast('Du är inte längre med i hushållet'); render();
 }
 
 function notifyNew(prev, next) {
@@ -348,7 +367,9 @@ function renderSettings() {
     <p class="small">Dela koden med din partner. Den behövs bara en gång.</p>
     <div class="code">${esc(fmtCode(profile.hh))}</div>
     <button class="btn ghost" data-act="share">Dela kod</button>`}
-    ${full ? `<div class="actions"><button class="btn ghost" data-act="lock">${m.locked ? 'Lås upp' : '🔒 Lås hushållet'}</button></div>` : ''}
+    ${full ? `<div class="actions"><button class="btn ghost" data-act="lock">${m.locked ? 'Lås upp' : '🔒 Lås hushållet'}</button>
+      <button class="btn ghost" data-act="rmmember">Ta bort ${esc(nameOf(partnerId()))}</button></div>
+    <p class="small">Har ${esc(nameOf(partnerId()))} bytt telefon eller rensat webbläsaren? Ta bort den gamla enheten så kan hen gå med igen med koden.</p>` : ''}
     <p class="small">${store?.mode === 'cloud' ? '🟢 Synkas via molnet' : '🟠 DEMO-läge: sparas bara på den här telefonen. Fyll i VITE_FIREBASE_* (se .env.example) för synk.'}</p>
   </div>
   ${pushCard()}
@@ -503,6 +524,11 @@ document.addEventListener('click', e => {
       return enablePush(profile.hh, d => d.title && toast('🔔 ' + d.title))
         .then(() => { localStorage.setItem('sq-push', 1); toast('🔔 Notiser på'); render(); })
         .catch(e => toast(e.message === 'denied' ? 'Notiser nekades' : 'Push stöds inte här'));
+    case 'rmmember': {
+      const u = partnerId();
+      if (!u || !confirm(`Ta bort ${nameOf(u)} ur hushållet? Uppdrag till hen blir "Båda" och hens önskelista raderas. Hen kan gå med igen med koden.`)) return;
+      return Promise.resolve(store.removeMember(u)).then(() => toast('Borttagen – dela koden igen')).catch(() => toast('Kunde inte ta bort'));
+    }
     case 'lock': return store.setLocked(!data.meta.locked).catch(() => toast('Kunde inte ändra låset'));
     case 'savename': {
       profile.name = $('#s-name').value.trim().slice(0, 40) || profile.name; saveProfile();

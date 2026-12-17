@@ -1,4 +1,6 @@
-# Side Quests – överlämning (klistra in i ny chatt)
+# Side Quests – överlämning
+
+**Ny chatt:** skriv bara *"Läs `HANDOFF.md` i `xnessanx/side-quests` (main) och fortsätt med nästa steg."* Den här filen är alltid aktuell (uppdateras i varje PR).
 
 Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv, partnern eller båda, kommenterar, sätter påminnelser. Inga roller.
 
@@ -12,12 +14,14 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - **Efter varje merge:** `git fetch && git reset --hard origin/main && git push -f origin HEAD:ccr-78fde105-2rrn7g`. Annars ligger gamla commits kvar på remote och nästa PR blir fel (det hände med PR #3).
 - Röktesta i demoläge med Playwright: `npx vite preview --port 4173`, fyll `#su-name`, klicka `[data-setup=create]`. Demo = localStorage, ingen Firebase.
 - Repot `xnessanx/claude` är inte relevant.
+- **Kontext/limit:** Säg till användaren (med push-notis) att cleara chatten efter ca 2 PR:er eller när kontexten känns tung. Uppdatera alltid denna fil först, så räcker hänvisningen ovan.
 
 ## Status
 - Fas 1 klar: Vite, PWA, Netlify, anonym auth, hushåll, rules, rules-tester.
 - Fas 2 klar (PR #2, #4–#8): mottagare Mig/Partner/Båda, typ Måste/Om du hinner, kategori Hämta/lämna, inköpslista, kommentarer, påminnelser, push (FCM + `functions/`).
 - Push är **inte deployad**: kräver VAPID-nyckel (`VITE_FIREBASE_VAPID_KEY`), Blaze-plan och `firebase deploy --only firestore,functions` (se README).
-- **Nästa: Spår A (funktioner/plattform), sedan Spår B (UI).**
+- Spår A pågår. Klart: **A1** (PR #10).
+- **Nästa: A2** (återkommande sysslor).
 
 ## Struktur
 - `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`).
@@ -53,10 +57,16 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 
 ## Spår A – funktioner/plattform
 
-### A1. Inloggning/enheter (gör först – kritiskt)
+### A1. Inloggning/enheter ✅ KLAR
+- Gjort: `isRemove()` i rules (medlem → `members:[uid]`, tar bort partnerns namn, `locked:false`, eget namn orört). Medlem får radera `tokens/{u}` och `wishes` vars ägare inte längre är medlem. `store.removeMember(u)` i båda stores: uppdrag `to==u` → `'both'`, partnerns önskningar raderas. Knapp "Ta bort {partner}" i Hushåll. Borttagen enhet: fel på root-snapshot → `kicked()` loggar ut. `functions` skickar inte push till icke-medlem.
+- Obs: borttagen enhet kan gå med igen med koden (platsen är ledig) – lås hushållet när ny enhet gått med. E-postlänk ej gjord (valfritt).
+
+<details><summary>Ursprunglig plan</summary>
+
 - Problem: anonym auth är per enhet. Rensad webbläsardata = utlåst, och fullt hushåll kan inte ta in en ny enhet.
 - Förslag: "Ta bort medlem" – den kvarvarande medlemmen tar bort en uid ur `members`/`names`, platsen blir ledig och koden fungerar igen. Rules: medlem får ta bort *en annan* uid, inget annat. Valfritt senare: länka e-post (Firebase email link) för återställning.
 - Tester: ta bort partner ok, icke-medlem nekas, kan inte lägga till främmande uid samtidigt.
+</details>
 
 ### A2. Återkommande sysslor (Fas 3)
 - Fält på quest: `rep: { every: 'day'|'week'|'2week'|'month', days?: [0-6] }`, `rot?: true`.
@@ -133,6 +143,6 @@ Nuvarande stil: GTA-inspirerad karta som bakgrund (genererad SVG i `drawMap()`),
 - Egen design för belöningsbutik, kalender, karta och veckosammanfattning när A6–A9 finns.
 
 ## Kända begränsningar
-- Anonym auth per enhet (se A1).
+- Anonym auth per enhet: löst via "Ta bort medlem" (A1), ingen kontoåterställning.
 - Push otestad i verklig miljö (kräver deploy). iPhone: iOS 16.4+, hemskärmen.
 - Påminnelser utan push fungerar bara medan appen är öppen.

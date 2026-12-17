@@ -21,7 +21,10 @@ async function push(h, uids, data) {
 
 const members = async h => (await db.doc(`households/${h}`).get()).get('members') || [];
 const names = async h => (await db.doc(`households/${h}`).get()).get('names') || {};
-const recipients = async (h, q) => q.to === 'both' ? (await members(h)).filter(u => u !== q.from) : q.to === q.from ? [] : [q.to];
+const recipients = async (h, q) => {
+  const m = await members(h);
+  return q.to === 'both' ? m.filter(u => u !== q.from) : q.to === q.from || !m.includes(q.to) ? [] : [q.to];
+};
 
 export const onQuestCreated = onDocumentCreated({ document: 'households/{h}/quests/{q}', region: REGION }, async e => {
   const q = e.data.data(), { h } = e.params;
