@@ -60,6 +60,18 @@ service cloud.firestore {
         allow delete: if isMember(h);
       }
 
+      match /comments/{c} {
+        allow read: if isMember(h);
+        allow create: if isMember(h)
+          && request.resource.data.keys().hasOnly(['q', 'by', 'text', 'at'])
+          && request.resource.data.by == uid()
+          && request.resource.data.q is string
+          && request.resource.data.at is number
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500;
+        allow delete: if isMember(h);
+      }
+
       match /wishes/{w} {
         function validWish(d) {
           return d.keys().hasOnly(['title', 'link', 'price', 'note', 'owner', 'created'])

@@ -29,13 +29,13 @@ const normCode = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
 const fmtCode = c => c.match(/.{1,4}/g)?.join('-') ?? c;
 
 // ---------- Datalager ----------
-let data = { quests: [], wishes: [], purchases: {}, meta: {} };
+let data = { quests: [], wishes: [], comments: [], purchases: {}, meta: {} };
 let store = null;
 
 function localStore(hh) {
   const key = 'sq-data-' + hh;
   const me = profile.uid || 'me-' + uid();
-  const read = () => ({ quests: [], wishes: [], purchases: {}, meta: {}, ...JSON.parse(localStorage.getItem(key) || '{}') });
+  const read = () => ({ quests: [], wishes: [], comments: [], purchases: {}, meta: {}, ...JSON.parse(localStorage.getItem(key) || '{}') });
   const write = d => { localStorage.setItem(key, JSON.stringify(d)); emit(); };
   let cb = () => {};
   const emit = () => cb(read());
@@ -72,9 +72,9 @@ async function firebaseStore(hh) {
       await fs.updateDoc(root, { members: fs.arrayUnion(me), ['names.' + me]: name });
     },
     subscribe(f) {
-      const d = { quests: [], wishes: [], purchases: {}, meta: {} };
-      const push = () => f({ ...d, quests: [...d.quests], wishes: [...d.wishes] });
-      for (const k of ['quests', 'wishes'])
+      const d = { quests: [], wishes: [], comments: [], purchases: {}, meta: {} };
+      const push = () => f({ ...d, quests: [...d.quests], wishes: [...d.wishes], comments: [...d.comments] });
+      for (const k of ['quests', 'wishes', 'comments'])
         fs.onSnapshot(col(k), s => { d[k] = s.docs.map(x => ({ id: x.id, ...x.data() })); push(); });
       fs.onSnapshot(fs.query(col('purchases'), fs.where('viewer', '==', me)),
         s => { d.purchases = Object.fromEntries(s.docs.map(x => [x.id, true])); push(); });
@@ -109,6 +109,7 @@ async function connect() {
     first = false;
     data = d;
     render();
+    refreshThread();
   });
 }
 
@@ -116,6 +117,38 @@ function notifyNew(prev, next) {
   const seen = new Set(prev.quests.map(q => q.id));
   const fresh = next.quests.filter(q => !seen.has(q.id) && isMine(q) && q.from !== me());
   if (fresh.length) { toast('📍 NYTT UPPDRAG: ' + fresh[0].title); navigator.vibrate?.([80, 40, 80]); }
+  const cseen = new Set(prev.comments.map(c => c.id));
+  const c = next.comments.find(c => !cseen.has(c.id) && c.by !== me() && c.q !== thread);
+  if (c) toast('💬 ' + nameOf(c.by) + ': ' + c.text.slice(0, 60));
+}
+
+// ---------- Kommentarer ----------
+let thread = null; // id för uppdraget vars kommentarsheet är öppen
+const readKey = qid => `sq-read-${profile.hh}-${qid}`;
+const commentsOf = qid => data.comments.filter(c => c.q === qid).sort((a, b) => a.at - b.at);
+const unread = qid => { const t = +localStorage.getItem(readKey(qid)) || 0; return commentsOf(qid).filter(c => c.by !== me() && c.at > t).length; };
+
+function openThread(q) {
+  thread = q.id;
+  sheet(`<h2>💬 ${esc(q.title)}</h2><div class="thread"></div>
+    <input name="text" required maxlength="500" placeholder="Skriv en kommentar…" autocomplete="off">`, f => {
+    const text = f.get('text').trim();
+    if (text) store.add('comments', { q: q.id, by: me(), text, at: Date.now() });
+    document.querySelector('.sheet input[name=text]').value = '';
+    return false;
+  }, 'Skicka');
+  refreshThread();
+}
+
+function refreshThread() {
+  const el = document.querySelector('.thread');
+  if (!el) return void (thread = null);
+  const list = commentsOf(thread);
+  el.innerHTML = list.length ? list.map(c => `<div class="cmt ${c.by === me() ? 'me' : ''}"><b>${esc(nameOf(c.by))}</b> ${esc(c.text)}<span class="small">${new Date(c.at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })}</span></div>`).join('')
+    : '<p class="small">Inga kommentarer än.</p>';
+  el.scrollTop = el.scrollHeight;
+  localStorage.setItem(readKey(thread), Date.now());
+  render();
 }
 
 // ---------- UI-state ----------
@@ -190,6 +223,7 @@ function questCard(q) {
       ${loc || due ? `<div class="meta">${loc}${due}</div>` : ''}
       ${q.list || q.items?.length ? itemList(q) : ''}
       <div class="actions">
+        <button class="btn ghost" data-act="comments" data-id="${q.id}">💬 ${commentsOf(q.id).length}${unread(q.id) ? ` <span class="unread">${unread(q.id)}</span>` : ''}</button>
         ${q.done
           ? `<button class="btn ghost" data-act="undo" data-id="${q.id}">Ångra</button>`
           : mine ? `<button class="btn" data-act="done" data-id="${q.id}">✓ Klart</button>` : ''}
@@ -297,10 +331,10 @@ function renderSetup() {
 }
 
 // ---------- Formulär ----------
-function sheet(html, onSubmit) {
+function sheet(html, onSubmit, ok = 'Spara') {
   const bg = document.createElement('div');
   bg.className = 'sheet-bg';
-  bg.innerHTML = `<form class="sheet">${html}<div class="row mt"><button type="button" class="btn ghost full" data-close>Avbryt</button><button class="btn full">Spara</button></div></form>`;
+  bg.innerHTML = `<form class="sheet">${html}<div class="row mt"><button type="button" class="btn ghost full" data-close>Avbryt</button><button class="btn full">${ok}</button></div></form>`;
   document.body.append(bg);
   const close = () => bg.remove();
   bg.addEventListener('click', e => { if (e.target === bg || e.target.hasAttribute('data-close')) close(); });
@@ -394,7 +428,12 @@ document.addEventListener('click', e => {
       if (t.dataset.act === 'tick') items[i] = { ...items[i], d: !items[i].d }; else items.splice(i, 1);
       return store.update('quests', id, { items });
     }
-    case 'del': if (confirm('Ta bort uppdraget?')) store.remove('quests', id); return;
+    case 'del': if (confirm('Ta bort uppdraget?')) {
+      store.remove('quests', id);
+      commentsOf(id).forEach(c => store.remove('comments', c.id));
+      localStorage.removeItem(readKey(id));
+    } return;
+    case 'comments': return openThread(q);
     case 'wedit': return wishForm(w);
     case 'wdel': if (confirm('Ta bort önskningen?')) store.remove('wishes', id); return;
     case 'buy': return store.setBought(id, !data.purchases[id]);
