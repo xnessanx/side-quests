@@ -214,8 +214,10 @@ function refreshThread() {
 }
 
 // ---------- UI-state ----------
-let tab = 'quests';
-let filter = 'tome';
+let tab = 'today';
+let filter = '';
+let more = 'plan'; // B1: senaste vy under Mer
+const MORE = ['plan', 'rewards', 'settings'];
 const me = () => profile.uid;
 // Partnerns uid, eller null tills hen gått med (demo-läget har en låtsaspartner).
 const isMine = q => (q.to === me() || q.to === 'both') && (!q.takenBy || q.takenBy === me());
@@ -249,7 +251,9 @@ function render() {
   const open = data.quests.filter(q => !q.done && isMine(q)).length;
 
   let body = '';
-  if (tab === 'quests') body = renderQuests();
+  if (tab === 'today') body = renderToday();
+  else if (tab === 'home') body = renderHome();
+  else if (tab === 'quests') body = renderQuests();
   else if (tab === 'wishes') body = renderWishes();
   else if (tab === 'rewards') body = renderRewards();
   else if (tab === 'plan') body = renderPlan();
@@ -261,11 +265,11 @@ function render() {
       <div class="brand">SIDE QUESTS</div>
       <div class="stats"><span><b>♥</b> ${hearts}</span><span><b>📍</b> ${open}</span></div>
     </div>
-    ${body}
+    ${MORE.includes(tab) ? moreSeg() : ''}${body}
     ${tab !== 'settings' ? `<button class="fab" data-act="new">+</button>` : ''}
     <nav class="tabs">
-      ${[['quests', '📍', 'Uppdrag'], ['plan', '🗓️', 'Plan'], ['wishes', '🎁', 'Önskelista'], ['rewards', '🏆', 'Belöningar'], ['settings', '⚙️', 'Hushåll']]
-        .map(([k, i, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}"><span class="i">${i}</span>${n}</button>`).join('')}
+      ${[['today', '☀️', 'Idag'], ['quests', '📍', 'Uppdrag'], ['home', '🏠', 'Hemmet'], ['wishes', '🎁', 'Önskelista'], ['more', '☰', 'Mer']]
+        .map(([k, i, n]) => `<button data-tab="${k}" class="${tab === k || (k === 'more' && MORE.includes(tab)) ? 'on' : ''}"><span class="i">${i}</span>${n}</button>`).join('')}
     </nav>`;
   showImgs();
   if (tab === 'plan' && filter === 'map') drawPlanMap();
@@ -275,7 +279,7 @@ function render() {
 let calM = null, calSel = null, mapView = null, mapInst = null;
 const qTitle = q => q.sec ? (secretOf(q) ? '🎁 ' + secretOf(q).title : SECRET) : q.title;
 function renderPlan() {
-  const seg = `<div class="seg"><button data-filter="cal" class="${filter !== 'map' ? 'on' : ''}">🗓️ Kalender</button><button data-filter="map" class="${filter === 'map' ? 'on' : ''}">🗺️ Karta</button></div>`;
+  const seg = ''; // B1: Kalender/Karta väljs i Mer-raden
   if (filter === 'map') {
     const n = data.quests.filter(q => q.geo && !q.done).length;
     return seg + `<div id="qmap" class="qmap"></div><p class="small hint">${n ? `${n} öppna uppdrag på kartan.` : 'Inga uppdrag har en nål än – välj plats på kartan i uppdragsformuläret.'}</p>`;
@@ -445,6 +449,41 @@ function itemForm(q) {
       list: true, items: [{ t, d: false }], to: 'both', from: me(), done: false, created: Date.now() });
     toast('🛒 ' + t + ' tillagd');
   });
+}
+
+// ---------- B1: Idag, Hemmet, Mer ----------
+function moreSeg() {
+  const v = tab === 'plan' ? filter : tab;
+  return `<div class="seg more">${[['cal', '🗓️ Kalender'], ['map', '🗺️ Karta'], ['rewards', '🏆 Belöningar'], ['settings', '⚙️ Hushåll']]
+    .map(([k, n]) => `<button data-more="${k}" class="${v === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+}
+
+function section(title, list, cls = '') {
+  return list.length ? `<h2 class="sect ${cls}">${title} <span>${list.length}</span></h2>${list.map(questCard).join('')}` : '';
+}
+
+function renderToday() {
+  const t = ymd(new Date()), open = data.quests.filter(q => isMine(q) && !q.done);
+  const by = (a, b) => (a.due || '').localeCompare(b.due || '') || b.created - a.created;
+  const late = open.filter(q => q.due && q.due < t).sort(by);
+  const now = open.filter(q => q.due === t && !isFree(q)).sort(by);
+  const maybe = open.filter(q => isFree(q) && (!q.due || q.due === t)).sort(by);
+  const rest = open.length - late.length - now.length - maybe.length;
+  const doneToday = data.quests.filter(q => q.done && q.doneAt && ymd(new Date(q.doneAt)) === t && earned(q, me())).length;
+  const head = `<div class="today"><div class="date">${esc(new Date().toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long' }))}</div>
+    <div class="small">${doneToday ? `✓ ${doneToday} klara idag` : 'Inget klart än idag'}${rest ? ` · ${rest} fler i <button class="link" data-tab="quests">Uppdrag</button>` : ''}</div></div>`;
+  const body = section('Försenat', late, 'late') + section('Idag', now) + section('Om du hinner', maybe, 'free');
+  return head + (body || `<div class="empty"><div class="title">FRI DAG</div>Inget måste göras idag. Tryck + för att lägga till något.</div>`);
+}
+
+function renderHome() {
+  const pid = partnerId();
+  const reps = data.quests.filter(q => q.rep && !q.done).sort((a, b) => (a.due || '').localeCompare(b.due || ''));
+  const who = q => q.takenBy || q.to;
+  const groups = [[me(), 'Mitt ansvar'], ...(pid ? [[pid, `${esc(nameOf(pid))}s ansvar`]] : []), ['both', 'Delat']];
+  const body = groups.map(([u, n]) => section(n, reps.filter(q => who(q) === u))).join('');
+  return `<p class="small hint">Återkommande sysslor och vem som har dem. Tryck + för en ny syssla.</p>` + (body ||
+    `<div class="empty"><div class="title">INGA SYSSLOR</div>Lägg till något som återkommer – disk, tvätt, sopor – så turas ni om.</div>`);
 }
 
 function renderQuests() {
@@ -774,9 +813,14 @@ document.addEventListener('change', async e => {
 });
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-tab],[data-filter],[data-act],[data-setup]');
+  const t = e.target.closest('[data-tab],[data-more],[data-filter],[data-act],[data-setup]');
   if (!t || t.closest('.sheet')) return;
-  if (t.dataset.tab) { tab = t.dataset.tab; filter = tab === 'wishes' ? 'w-them' : tab === 'plan' ? 'cal' : 'tome'; return render(); }
+  if (t.dataset.tab) {
+    tab = t.dataset.tab === 'more' ? more : t.dataset.tab;
+    filter = tab === 'wishes' ? 'w-them' : tab === 'plan' ? (filter === 'map' ? 'map' : 'cal') : tab === 'quests' ? 'tome' : '';
+    return render();
+  }
+  if (t.dataset.more) { const k = t.dataset.more; tab = more = k === 'cal' || k === 'map' ? 'plan' : k; filter = tab === 'plan' ? k : ''; return render(); }
   if (t.dataset.filter) { filter = t.dataset.filter; return render(); }
   if (t.dataset.setup) {
     const name = $('#su-name').value.trim().slice(0, 40);
@@ -790,10 +834,11 @@ document.addEventListener('click', e => {
   const id = t.dataset.id;
   const q = data.quests.find(x => x.id === id), w = data.wishes.find(x => x.id === id);
   switch (t.dataset.act) {
-    case 'new': return tab === 'wishes' ? wishForm() : tab === 'rewards' ? rewardForm() : questForm(tab === 'plan' && calSel ? { due: calSel } : {});
+    case 'new': return tab === 'wishes' ? wishForm() : tab === 'rewards' ? rewardForm()
+      : questForm(tab === 'plan' && calSel ? { due: calSel } : tab === 'today' ? { due: ymd(new Date()) } : tab === 'home' ? { rep: { every: 'week' } } : {});
     case 'calday': calSel = calSel === id ? null : id; return render();
     case 'calm': calM = new Date(calM.getFullYear(), calM.getMonth() + +id, 1); calSel = null; return render();
-    case 'mapgo': if (!q?.geo) return; tab = 'plan'; filter = 'map'; mapView = { c: [q.geo.lat, q.geo.lng], z: 15 }; return render();
+    case 'mapgo': if (!q?.geo) return; tab = more = 'plan'; filter = 'map'; mapView = { c: [q.geo.lat, q.geo.lng], z: 15 }; return render();
     case 'redeem': { const r = data.rewards.find(x => x.id === id); if (!r || balance(me()) < r.cost) return toast('Inte tillräckligt med ♥');
       if (!confirm(`Lös in "${r.title}" för ${r.cost} ♥?`)) return;
       store.add('redeemed', { reward: r.id, title: r.title, cost: r.cost, by: me(), at: Date.now() }); return toast('🏆 Inlöst!'); }

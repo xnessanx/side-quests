@@ -147,3 +147,14 @@ label.btn { display: inline-flex; align-items: center; cursor: pointer; }
 .pickmap.hide { display: none; }
 .mpin { display: flex; align-items: center; justify-content: center; background: var(--pink); border: 3px solid var(--navy); border-radius: 50%; font-size: 17px; }
 .card .meta a[data-act] { cursor: pointer; text-decoration: underline; }
+/* B1: Idag, Hemmet, Mer */
+.seg.more button { font-size: 16px; }
+.today { background: rgba(20,26,61,.9); padding: 10px 14px; margin-bottom: 12px; border-left: 4px solid var(--pink); }
+.today .date { font-family: 'Bebas Neue', sans-serif; font-size: 26px; text-transform: uppercase; line-height: 1.1; }
+h2.sect { display: flex; align-items: center; gap: 8px; margin: 16px 0 8px; font-family: 'Bebas Neue', sans-serif; font-weight: normal; font-size: 22px; letter-spacing: .5px; color: var(--text); text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+h2.sect span { background: var(--pink); color: var(--navy); font-size: 16px; padding: 0 7px; border-radius: 3px; }
+h2.sect.late { color: #ff6b6b; }
+h2.sect.late span { background: #ff6b6b; }
+h2.sect.free span { background: var(--pink-soft); }
+button.link { background: none; border: 0; padding: 0; color: var(--pink-soft); text-decoration: underline; font: inherit; }
+nav.tabs button { min-width: 0; }
