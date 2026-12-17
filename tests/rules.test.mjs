@@ -69,3 +69,19 @@ test('köpt-status: ägaren kan aldrig läsa', async () => {
   await assertFails(updateDoc(doc(db('b'), `households/${HH}/wishes/w1`), { title: 'Hack' }));
   await assertSucceeds(deleteDoc(doc(db('b'), `households/${HH}/purchases/w1`)));
 });
+
+test('kommentarer: medlem läser, by == uid, 1–500 tecken, ingen update', async () => {
+  await create(); await join('b');
+  const c = (u, id) => doc(db(u), `households/${HH}/comments/${id}`);
+  const ok = { q: 'q1', by: 'a', text: 'Hej', at: 1 };
+  await assertSucceeds(setDoc(c('a', 'c1'), ok));
+  await assertFails(setDoc(c('a', 'c2'), { ...ok, by: 'b' }));
+  await assertFails(setDoc(c('a', 'c3'), { ...ok, text: '' }));
+  await assertFails(setDoc(c('a', 'c4'), { ...ok, text: 'x'.repeat(501) }));
+  await assertFails(setDoc(c('a', 'c5'), { ...ok, extra: 1 }));
+  await assertFails(setDoc(c('x', 'c6'), { ...ok, by: 'x' }));
+  await assertSucceeds(getDoc(c('b', 'c1')));
+  await assertFails(getDoc(c('x', 'c1')));
+  await assertFails(updateDoc(c('a', 'c1'), { text: 'Ändrad' }));
+  await assertSucceeds(deleteDoc(c('b', 'c1')));
+});
