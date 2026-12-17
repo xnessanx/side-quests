@@ -12,7 +12,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Säg till användaren när appen fått mer funktionalitet (kort statuslista) så hen kan testa.
 - Git: repo `xnessanx/side-quests`, klonat i `/home/user/side-quests`, branch `ccr-78fde105-2rrn7g`. Commit- och PR-footer enligt systemets attribution-reminder.
 - **Efter varje merge:** `git fetch && git reset --hard origin/main && git push -f origin HEAD:ccr-78fde105-2rrn7g`. Annars ligger gamla commits kvar på remote och nästa PR blir fel (det hände med PR #3).
-- Röktesta i demoläge med Playwright: `npx vite preview --port 4173`, fyll `#su-name`, klicka `[data-setup=create]`. Demo = localStorage, ingen Firebase.
+- Röktesta i demoläge med Playwright: `VITE_DEMO=1 npm run build && npx vite preview --port 4173`, fyll `#su-name`, klicka `[data-setup=create]`. Demo = localStorage, ingen Firebase.
 - Repot `xnessanx/claude` är inte relevant.
 - **Kontext/limit:** Säg till användaren (med push-notis) att cleara chatten efter ca 2 PR:er eller när kontexten känns tung. Uppdatera alltid denna fil först, så räcker hänvisningen ovan.
 
@@ -22,6 +22,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Push är **inte deployad**: kräver VAPID-nyckel (`VITE_FIREBASE_VAPID_KEY`), Blaze-plan och `firebase deploy --only firestore,functions` (se README).
 - Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13), **A5** (PR #14), **A6** (PR #15).
 - Storage är **inte deployad**: aktivera Storage i konsolen + `firebase deploy --only storage` (se README).
+- **Firebase uppsatt:** projekt `side-quests-56792` (Spark). Config hårdkodad i `src/firebase.js` (env skriver över, `VITE_DEMO=1` = demo), `.firebaserc` pekar på projektet. Auth: Email/Password + Google påslagna i konsolen – appen använder **anonym** auth, så Anonymous måste också slås på. Storage avstängt (kräver Blaze) → bilduppladdning (A5) fungerar inte under testperioden. Testning lokalt på localhost, Netlify ej uppsatt. Firestore-rules måste deployas: `npx firebase deploy --only firestore`.
 - **Nästa: A7** (hemligt kärleksuppdrag).
 
 ## Struktur
