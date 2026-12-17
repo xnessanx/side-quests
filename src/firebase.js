@@ -1,12 +1,14 @@
-// Firebase-konfiguration från env (VITE_FIREBASE_*). Tom config = demo-läge.
+// Firebase-konfiguration (projekt side-quests-56792). Webb-config är inte hemlig.
+// VITE_FIREBASE_* i .env skriver över; VITE_DEMO=1 tvingar demo-läge (lokalt, ingen Firebase).
 const env = import.meta.env;
-export const firebaseConfig = {
-  apiKey: env.VITE_FIREBASE_API_KEY,
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: env.VITE_FIREBASE_APP_ID,
+const demo = env.VITE_DEMO === '1';
+export const firebaseConfig = demo ? {} : {
+  apiKey: env.VITE_FIREBASE_API_KEY || 'AIzaSyDN2JX82icN38APyA0yTHUisKKsCurift4',
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || 'side-quests-56792.firebaseapp.com',
+  projectId: env.VITE_FIREBASE_PROJECT_ID || 'side-quests-56792',
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || 'side-quests-56792.firebasestorage.app',
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || '54382567450',
+  appId: env.VITE_FIREBASE_APP_ID || '1:54382567450:web:5a7be0cda53216ad2bb1a3',
 };
 export const hasCloud = () => Boolean(firebaseConfig.projectId && firebaseConfig.apiKey);
 

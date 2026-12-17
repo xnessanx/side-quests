@@ -493,7 +493,7 @@ function renderSettings() {
     ${full ? `<div class="actions"><button class="btn ghost" data-act="lock">${m.locked ? 'Lås upp' : '🔒 Lås hushållet'}</button>
       <button class="btn ghost" data-act="rmmember">Ta bort ${esc(nameOf(partnerId()))}</button></div>
     <p class="small">Har ${esc(nameOf(partnerId()))} bytt telefon eller rensat webbläsaren? Ta bort den gamla enheten så kan hen gå med igen med koden.</p>` : ''}
-    <p class="small">${store?.mode === 'cloud' ? '🟢 Synkas via molnet' : '🟠 DEMO-läge: sparas bara på den här telefonen. Fyll i VITE_FIREBASE_* (se .env.example) för synk.'}</p>
+    <p class="small">${store?.mode === 'cloud' ? '🟢 Synkas via molnet' : '🟠 DEMO-läge: sparas bara på den här telefonen. Ta bort VITE_DEMO=1 för synk.'}</p>
   </div>
   ${pushCard()}
   <div class="card">
