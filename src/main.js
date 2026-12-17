@@ -29,13 +29,13 @@ const normCode = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
 const fmtCode = c => c.match(/.{1,4}/g)?.join('-') ?? c;
 
 // ---------- Datalager ----------
-let data = { quests: [], wishes: [], comments: [], purchases: {}, meta: {} };
+let data = { quests: [], wishes: [], comments: [], templates: [], purchases: {}, meta: {} };
 let store = null;
 
 function localStore(hh) {
   const key = 'sq-data-' + hh;
   const me = profile.uid || 'me-' + uid();
-  const read = () => ({ quests: [], wishes: [], comments: [], purchases: {}, meta: {}, ...JSON.parse(localStorage.getItem(key) || '{}') });
+  const read = () => ({ quests: [], wishes: [], comments: [], templates: [], purchases: {}, meta: {}, ...JSON.parse(localStorage.getItem(key) || '{}') });
   const write = d => { localStorage.setItem(key, JSON.stringify(d)); emit(); };
   let cb = () => {};
   const emit = () => cb(read());
@@ -77,9 +77,9 @@ async function firebaseStore(hh) {
       await fs.updateDoc(root, { members: fs.arrayUnion(me), ['names.' + me]: name });
     },
     subscribe(f) {
-      const d = { quests: [], wishes: [], comments: [], purchases: {}, meta: {} };
-      const push = () => f({ ...d, quests: [...d.quests], wishes: [...d.wishes], comments: [...d.comments] });
-      for (const k of ['quests', 'wishes', 'comments'])
+      const d = { quests: [], wishes: [], comments: [], templates: [], purchases: {}, meta: {} };
+      const push = () => f({ ...d, quests: [...d.quests], wishes: [...d.wishes], comments: [...d.comments], templates: [...d.templates] });
+      for (const k of ['quests', 'wishes', 'comments', 'templates'])
         fs.onSnapshot(col(k), s => { d[k] = s.docs.map(x => ({ id: x.id, ...x.data() })); push(); });
       fs.onSnapshot(fs.query(col('purchases'), fs.where('viewer', '==', me)),
         s => { d.purchases = Object.fromEntries(s.docs.map(x => [x.id, true])); push(); });
@@ -320,6 +320,7 @@ function questCard(q) {
           : mine ? `<button class="btn" data-act="done" data-id="${q.id}">✓ Klart</button>` : ''}
         ${!q.done && mine ? `<button class="btn ghost" data-act="${q.takenBy ? 'drop' : 'take'}" data-id="${q.id}">${q.takenBy ? 'Släpp' : '🙋 Jag tar den'}</button>` : ''}
         ${!q.done && mine && q.from !== me() && !q.prop ? `<button class="btn ghost" data-act="prop" data-id="${q.id}">📅 Annan dag</button>` : ''}
+        <button class="btn ghost" data-act="tpl" data-id="${q.id}" aria-label="Spara som mall">📋</button>
         ${q.from === me() ? `<button class="btn ghost" data-act="edit" data-id="${q.id}">Ändra</button>` : ''}
         ${q.from === me() || q.done ? `<button class="btn ghost" data-act="del" data-id="${q.id}">Ta bort</button>` : ''}
       </div>
@@ -478,6 +479,8 @@ function questForm(q = {}) {
   const cur = q.to === 'both' ? 'both' : q.to === me() ? 'me' : pid ? 'partner' : 'me';
   sheet(`
     <h2>${q.id ? 'Ändra uppdrag' : 'Nytt uppdrag'}</h2>
+    ${!q.id && data.templates.length ? `<label>Mallar</label><div class="tpls">${data.templates.map(t =>
+      `<span><button type="button" data-tpl="${t.id}">${CATS[t.cat]?.i || ''} ${esc(t.title)}</button><button type="button" class="x" data-tdel="${t.id}" aria-label="Ta bort mall">✕</button></span>`).join('')}</div>` : ''}
     <label>Till</label>${chips('to', opts, cur)}
     <label>Typ</label>${chips('kind', [['must', '❗ Måste'], ['free', '🌿 Om du hinner (+1 ♥)']], q.kind || 'must')}
     <label>Uppdrag</label><input name="title" required maxlength="60" placeholder="Hämta kemtvätten" value="${esc(q.title)}">
@@ -516,9 +519,27 @@ function questForm(q = {}) {
     if (at && remTo === me()) askNotify();
     o.title = o.title.trim(); o.reward = +o.reward;
     o.to = o.to === 'both' ? 'both' : o.to === 'partner' ? pid : me();
+    if (!q.id && q.items?.length) { o.items = q.items.map(t => ({ t, d: false })); if (q.list) o.list = true; }
     if (q.id) store.update('quests', q.id, o);
     else { store.add('quests', { ...o, from: me(), done: false, status: 'new', created: Date.now() }); toast('📍 Uppdrag skapat'); }
   });
+  const bg = document.body.lastElementChild;
+  bg.querySelector('.tpls')?.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const t = data.templates.find(x => x.id === (b.dataset.tpl || b.dataset.tdel)); if (!t) return;
+    if (b.dataset.tdel) { if (confirm('Ta bort mallen?')) { store.remove('templates', t.id); b.parentElement.remove(); } return; }
+    bg.remove(); questForm({ title: t.title, desc: t.desc, cat: t.cat, kind: t.kind, reward: t.reward, items: t.items, list: t.list });
+  });
+}
+
+// A4: mall = titel, beskrivning, kategori, typ, belöning och inköpslistans rader (utan bockar).
+function saveTpl(q) {
+  if (data.templates.some(t => t.title === q.title)) return toast('Mallen finns redan');
+  const t = { title: q.title, cat: q.cat || 'hem', kind: q.kind || 'must', reward: q.reward || 1, by: me(), created: Date.now() };
+  if (q.desc) t.desc = q.desc;
+  if (q.items?.length) t.items = q.items.slice(0, 50).map(i => i.t);
+  if (q.list) t.list = true;
+  store.add('templates', t); toast('📋 Sparad som mall');
 }
 
 function wishForm(w = {}) {
@@ -567,6 +588,7 @@ document.addEventListener('click', e => {
     case 'take': return store.update('quests', id, { status: 'taken', takenBy: me() });
     case 'drop': return store.update('quests', id, { status: 'new', takenBy: null });
     case 'prop': return propForm(q);
+    case 'tpl': return saveTpl(q);
     case 'pyes': return store.update('quests', id, { due: q.prop.due, prop: null });
     case 'pno': return store.update('quests', id, { prop: null });
     case 'undo': return store.update('quests', id, { done: false, doneAt: null });
