@@ -688,40 +688,42 @@ function chips(name, opts, val) {
 
 function questForm(q = {}) {
   const pid = partnerId();
-  const r0 = q.rem?.[0];
+  const r0 = q.rem?.[0], rk = r0 ? (r0.h ? 'h' : 'at') : '';
   const opts = [['me', 'Mig'], ...(pid ? [['partner', esc(nameOf(pid))], ['both', 'Båda']] : [])];
   const cur = q.to === 'both' ? 'both' : q.to === me() ? 'me' : pid ? 'partner' : 'me';
   sheet(`
     <h2>${q.id ? 'Ändra uppdrag' : 'Nytt uppdrag'}</h2>
     ${!q.id && data.templates.length ? `<label>Mallar</label><div class="tpls">${data.templates.map(t =>
       `<span><button type="button" data-tpl="${t.id}">${CATS[t.cat]?.i || ''} ${esc(t.title)}</button><button type="button" class="x" data-tdel="${t.id}" aria-label="Ta bort mall">✕</button></span>`).join('')}</div>` : ''}
+    <label>Uppdrag</label><input name="title" required maxlength="60" placeholder="Hämta kemtvätten" value="${esc(q.sec ? secretOf(q)?.title : q.title)}">
     <label>Till</label>${chips('to', opts, cur)}
     <label>Typ</label>${chips('kind', [['must', '❗ Måste'], ['free', '🌿 Om du hinner (+1 ♥)']], q.kind || 'must')}
-    <label>Uppdrag</label><input name="title" required maxlength="60" placeholder="Hämta kemtvätten" value="${esc(q.sec ? secretOf(q)?.title : q.title)}">
-    <label>Beskrivning</label><textarea name="desc" placeholder="Snälla snälla">${esc(q.sec ? secretOf(q)?.desc : q.desc)}</textarea>
-    ${pid ? `<label class="day"><input type="checkbox" name="sec" ${q.sec ? 'checked' : ''}> 🤫 Hemligt – ${esc(nameOf(pid))} ser bara "${SECRET}" tills dagen kommer</label>` : ''}
-    <label>Kategori</label>${chips('cat', Object.entries(CATS).map(([k, c]) => [k, c.i + ' ' + c.n]), q.cat || 'hem')}
     <div class="row">
       <div><label>Senast</label><input type="date" name="due" value="${esc(q.due)}"></div>
       <div><label>Belöning</label>${chips('reward', [[1, '♥'], [2, '♥♥'], [3, '♥♥♥']], q.reward || 1)}</div>
     </div>
+    <details class="more"${q.id || q.desc || q.rep ? ' open' : ''}><summary>Mer – beskrivning, kategori, upprepning, plats, påminnelse${store?.mode === 'cloud' ? ', bild' : ''}</summary>
+    <label>Beskrivning</label><textarea name="desc" placeholder="Snälla snälla">${esc(q.sec ? secretOf(q)?.desc : q.desc)}</textarea>
+    ${pid ? `<label class="day"><input type="checkbox" name="sec" ${q.sec ? 'checked' : ''}> 🤫 Hemligt – ${esc(nameOf(pid))} ser bara "${SECRET}" tills dagen kommer</label>` : ''}
+    <label>Kategori</label>${chips('cat', Object.entries(CATS).map(([k, c]) => [k, c.i + ' ' + c.n]), q.cat || 'hem')}
     <label>Återkommande</label>${chips('every', [['', 'Nej'], ...Object.entries(REPS)], q.rep?.every || '')}
-    <div class="chips days">${[1, 2, 3, 4, 5, 6, 0].map(x => `<label class="day"><input type="checkbox" name="days" value="${x}" ${q.rep?.days?.includes(x) ? 'checked' : ''}>${DAYS[x]}</label>`).join('')}</div>
-    <p class="small hint">Dagar gäller veckovis. Inget datum = startar idag.</p>
-    ${pid ? `<label class="day"><input type="checkbox" name="rot" ${q.rot ? 'checked' : ''}> Turas om (byt mottagare varje gång)</label>` : ''}
-    <label>Plats (valfritt)</label><input name="loc" placeholder="ICA Maxi, Drottninggatan…" value="${esc(q.loc)}">
+    <div class="repx${q.rep ? '' : ' hide'}">
+      <div class="weekx${/week/.test(q.rep?.every || '') ? '' : ' hide'}"><div class="chips days">${[1, 2, 3, 4, 5, 6, 0].map(x => `<label class="day"><input type="checkbox" name="days" value="${x}" ${q.rep?.days?.includes(x) ? 'checked' : ''}>${DAYS[x]}</label>`).join('')}</div></div>
+      <p class="small hint">Inget datum = startar idag.</p>
+      ${pid ? `<label class="day"><input type="checkbox" name="rot" ${q.rot ? 'checked' : ''}> Turas om (byt mottagare varje gång)</label>` : ''}
+    </div>
+    <label>Plats</label><input name="loc" placeholder="ICA Maxi, Drottninggatan…" value="${esc(q.loc)}">
     <button type="button" class="btn ghost small" data-pick>🗺️ ${q.geo ? 'Flytta nål' : 'Sätt nål på karta'}</button>
     <div class="pickmap hide"></div><input type="hidden" name="geo" value="${q.geo ? q.geo.lat + ',' + q.geo.lng : ''}">
     ${q.geo ? '<label class="day"><input type="checkbox" name="nogeo"> Ta bort nål</label>' : ''}
-    <label>Påminnelse (valfritt)</label>
-    <div class="row">
-      <div><input type="datetime-local" name="remat" value="${r0 && !r0.h ? localDT(r0.at) : ''}"></div>
-      <div><input type="number" name="remh" min="1" max="168" placeholder="el. h före deadline" value="${r0?.h || ''}"></div>
+    <label>Påminnelse</label>${chips('remk', [['', 'Ingen'], ['at', 'Vid tid'], ['h', 'Före deadline']], rk)}
+    <div class="remx${rk ? '' : ' hide'}">
+      <div class="rem-at${rk === 'at' ? '' : ' hide'}"><input type="datetime-local" name="remat" aria-label="Påminn vid" value="${r0 && !r0.h ? localDT(r0.at) : ''}"></div>
+      <div class="rem-h${rk === 'h' ? '' : ' hide'}"><input type="number" name="remh" min="1" max="168" aria-label="Timmar före deadline" placeholder="Timmar före deadline" value="${r0?.h || ''}"></div>
+      ${pid ? chips('remto', [['me', 'Påminn mig'], ['partner', 'Påminn ' + esc(nameOf(pid))]], r0 && r0.to !== me() ? 'partner' : 'me') : ''}
     </div>
-    <label>Bild (valfritt)</label>${store?.mode === 'cloud'
-      ? `<input type="file" name="img" accept="image/*">${q.img ? '<label class="day"><input type="checkbox" name="noimg"> Ta bort nuvarande bild</label>' : ''}`
-      : '<p class="small hint">📷 Bilder kräver molnläge.</p>'}
-    ${pid ? chips('remto', [['me', 'Påminn mig'], ['partner', 'Påminn ' + esc(nameOf(pid))]], r0 && r0.to !== me() ? 'partner' : 'me') : ''}
+    ${store?.mode === 'cloud' ? `<label>Bild</label><input type="file" name="img" accept="image/*">${q.img ? '<label class="day"><input type="checkbox" name="noimg"> Ta bort nuvarande bild</label>' : ''}` : ''}
+    </details>
   `, f => {
     const o = Object.fromEntries(f);
     const gs = o.geo, nogeo = o.nogeo === 'on';
@@ -737,6 +739,7 @@ function questForm(q = {}) {
       o.rot = o.rot === 'on';
     } else { delete o.rot; if (q.rep) { o.rep = null; o.rot = null; } }
     const remTo = o.remto === 'partner' ? pid : me();
+    if (o.remk !== 'at') o.remat = ''; if (o.remk !== 'h') o.remh = ''; delete o.remk;
     const h = +o.remh || 0;
     if (h && !o.due) { toast('Välj ett datum för "före deadline"'); return false; }
     const at = o.remat ? new Date(o.remat).getTime() : h ? deadline(o.due) - h * 36e5 : 0;
@@ -764,6 +767,13 @@ function questForm(q = {}) {
     save().catch(() => toast('Kunde inte spara'));
   });
   const bg = document.body.lastElementChild;
+  // B3: visa rätt fält för återkommande/påminnelse (klass, inte style – CSP)
+  bg.addEventListener('click', e => {
+    const ch = e.target.closest('.chips'); if (!ch || !e.target.closest('button')) return;
+    const v = n => bg.querySelector(`[name=${n}]`).value, tog = (c, on) => bg.querySelector(c).classList.toggle('hide', !on);
+    tog('.repx', v('every')); tog('.weekx', /week/.test(v('every')));
+    const k = v('remk'); tog('.remx', k); tog('.rem-at', k === 'at'); tog('.rem-h', k === 'h');
+  });
   bg.querySelector('[data-pick]').addEventListener('click', e => {
     const box = bg.querySelector('.pickmap'); e.currentTarget.remove(); box.classList.remove('hide');
     import('./map.js').then(({ pickMap }) => pickMap(box, q.geo, g => { bg.querySelector('[name=geo]').value = g.lat + ',' + g.lng; }))

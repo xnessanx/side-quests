@@ -24,8 +24,8 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Storage är **inte deployad**: aktivera Storage i konsolen + `firebase deploy --only storage` (se README).
 - **Firebase uppsatt:** projekt `side-quests-56792` (Spark). Config hårdkodad i `src/firebase.js` (env skriver över, `VITE_DEMO=1` = demo), `.firebaserc` pekar på projektet. Auth: Email/Password + Google påslagna i konsolen – appen använder **anonym** auth, så Anonymous måste också slås på. Storage avstängt (kräver Blaze) → bilduppladdning (A5) fungerar inte under testperioden. Testning lokalt på localhost, Netlify ej uppsatt. Firestore-rules måste deployas: `npx firebase deploy --only firestore`.
 - Bildfunktionen (A5) ignoreras tills vidare enligt användaren.
-- Spår B pågår. Klart: **B1** (PR #21), **B2** (PR #22).
-- **Nästa: B3** (formuläret). Spår B kan göras med Sonnet.
+- Spår B pågår. Klart: **B1** (PR #21), **B2** (PR #22), **B3** (PR #23).
+- **Nästa: B4** (tema, läsbarhet, tillgänglighet). Spår B kan göras med Sonnet.
 
 ## Struktur
 - `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`, A5: `uploadImg(hh, blob)→path`, `imgUrl(path)` (cachad download-URL), `delImg(path)`, `shrink(file)`).
@@ -196,10 +196,15 @@ Nuvarande stil: GTA-inspirerad karta som bakgrund (genererad SVG i `drawMap()`),
 - Status-chips (Ny / Jag tar den / Klar) när A3 finns.
 </details>
 
-### B3. Formulär (`questForm`)
+### B3. Formulär (`questForm`) ✅ KLAR
+- Gjort: ordning Mallar → Uppdrag → Till → Typ → Senast/Belöning, resten i `<details class="more">` (öppen vid ändra/beskrivning/rep). Återkommande visar `.repx` (dagar `.weekx` bara för vecka/varannan). Påminnelse = chips `remk` (''/at/h) som visar `.rem-at`/`.rem-h`/`.remx` via `.hide` (lyssnare på sheeten). `remk` rensar det andra fältet vid spara. Bildfältet visas bara i molnläge.
+
+<details><summary>Ursprunglig plan</summary>
+
 - Idag långt. Dela i "snabbt" (titel, till, typ) + "Mer" (beskrivning, kategori, datum, belöning, plats, påminnelse, återkommande, bild).
 - Påminnelse: chips "Ingen / Vid tid / X h före" som visar rätt fält (toggla med klass, inte style).
 - Mallar som chips överst.
+</details>
 
 ### B4. Tema, läsbarhet, tillgänglighet (Fas 5)
 - Ljust/mörkt tema (`prefers-color-scheme` + manuellt val, `data-theme` på `<html>`).
