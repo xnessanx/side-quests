@@ -252,7 +252,9 @@ function render() {
   if (tab === 'quests') body = renderQuests();
   else if (tab === 'wishes') body = renderWishes();
   else if (tab === 'rewards') body = renderRewards();
+  else if (tab === 'plan') body = renderPlan();
   else body = renderSettings();
+  if (mapInst) { mapInst.remove(); mapInst = null; }
 
   $('#app').innerHTML = `
     <div class="hud">
@@ -262,10 +264,49 @@ function render() {
     ${body}
     ${tab !== 'settings' ? `<button class="fab" data-act="new">+</button>` : ''}
     <nav class="tabs">
-      ${[['quests', '📍', 'Uppdrag'], ['wishes', '🎁', 'Önskelista'], ['rewards', '🏆', 'Belöningar'], ['settings', '⚙️', 'Hushåll']]
+      ${[['quests', '📍', 'Uppdrag'], ['plan', '🗓️', 'Plan'], ['wishes', '🎁', 'Önskelista'], ['rewards', '🏆', 'Belöningar'], ['settings', '⚙️', 'Hushåll']]
         .map(([k, i, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}"><span class="i">${i}</span>${n}</button>`).join('')}
     </nav>`;
   showImgs();
+  if (tab === 'plan' && filter === 'map') drawPlanMap();
+}
+
+// ---------- Kalender och karta (A9) ----------
+let calM = null, calSel = null, mapView = null, mapInst = null;
+const qTitle = q => q.sec ? (secretOf(q) ? '🎁 ' + secretOf(q).title : SECRET) : q.title;
+function renderPlan() {
+  const seg = `<div class="seg"><button data-filter="cal" class="${filter !== 'map' ? 'on' : ''}">🗓️ Kalender</button><button data-filter="map" class="${filter === 'map' ? 'on' : ''}">🗺️ Karta</button></div>`;
+  if (filter === 'map') {
+    const n = data.quests.filter(q => q.geo && !q.done).length;
+    return seg + `<div id="qmap" class="qmap"></div><p class="small hint">${n ? `${n} öppna uppdrag på kartan.` : 'Inga uppdrag har en nål än – välj plats på kartan i uppdragsformuläret.'}</p>`;
+  }
+  const now = new Date();
+  calM ||= new Date(now.getFullYear(), now.getMonth(), 1);
+  const y = calM.getFullYear(), m = calM.getMonth(), td = today();
+  const by = {};
+  data.quests.forEach(q => { if (q.due) (by[q.due] ||= []).push(q); });
+  const cells = Array((calM.getDay() + 6) % 7).fill('<span></span>');
+  for (let d = 1, len = new Date(y, m + 1, 0).getDate(); d <= len; d++) {
+    const k = ymd(new Date(y, m, d)), qs = by[k] || [], open = qs.filter(q => !q.done).length;
+    cells.push(`<button data-act="calday" data-id="${k}" class="${k === td ? 'today' : ''} ${k === calSel ? 'on' : ''} ${open && k < td ? 'late' : ''}">${d}${qs.length ? `<i>${open || '✓'}</i>` : ''}</button>`);
+  }
+  const sel = calSel ? by[calSel] || [] : null;
+  return seg + `<div class="cal">
+    <div class="calhead"><button class="btn ghost small" data-act="calm" data-id="-1" aria-label="Föregående månad">‹</button>
+      <b>${calM.toLocaleDateString('sv-SE', { month: 'long', year: 'numeric' })}</b>
+      <button class="btn ghost small" data-act="calm" data-id="1" aria-label="Nästa månad">›</button></div>
+    <div class="calgrid">${[1, 2, 3, 4, 5, 6, 0].map(x => `<small>${DAYS[x]}</small>`).join('')}${cells.join('')}</div></div>
+    ${sel ? `<h3 class="calsel">${esc(calSel)}</h3>` + (sel.length ? sel.map(questCard).join('') : '<div class="empty">Inget den dagen. Tryck + för att lägga till.</div>')
+      : '<p class="small hint">Tryck på en dag för att se uppdragen.</p>'}`;
+}
+function drawPlanMap() {
+  const el = $('#qmap'); if (!el) return;
+  import('./map.js').then(({ showMap }) => {
+    if (!el.isConnected) return;
+    const pins = data.quests.filter(q => q.geo && !q.done).map(q => ({ ...q.geo, i: (CATS[q.cat] || CATS.hem).i,
+      html: `<b>${esc(qTitle(q))}</b>${q.due ? `<br>⏱ ${esc(q.due)}` : ''}<br>Till: ${esc(q.to === 'both' ? 'Båda' : q.to === me() ? 'Mig' : nameOf(q.to))}` }));
+    mapInst = showMap(el, pins, mapView, v => { mapView = v; });
+  }).catch(() => toast('Kunde inte ladda kartan'));
 }
 
 // ---------- Bilder (A5) ----------
@@ -316,7 +357,7 @@ function spawnNext(q) {
   const to = q.rot && q.to !== 'both' ? (q.to === me() ? partnerId() : me()) || q.to : q.to;
   const n = { title: q.title, cat: q.cat || 'hem', reward: q.reward || 1, kind: q.kind || 'must', to, due, rep: q.rep, ser,
     from: me(), done: false, status: 'new', created: Date.now() };
-  for (const k of ['desc', 'loc', 'list']) if (q[k]) n[k] = q[k];
+  for (const k of ['desc', 'loc', 'list', 'geo']) if (q[k]) n[k] = q[k];
   if (q.rot) n.rot = true;
   if (q.items) n.items = q.items.map(i => ({ ...i, d: false }));
   const rem = (q.rem || []).filter(r => r.h).map(r => ({ ...r, at: deadline(due) - r.h * 36e5 }));
@@ -337,6 +378,7 @@ function questCard(q) {
   const toLbl = q.to === 'both' ? 'Båda' : q.to === me() ? 'Mig' : nameOf(q.to);
   const loc = q.loc ? `<span>📍 <a target="_blank" rel="noopener" href="https://maps.google.com/?q=${encodeURIComponent(q.loc)}">${esc(q.loc)}</a></span>` : '';
   const due = q.due ? `<span>⏱ ${esc(q.due)}</span>` : '';
+  const geo = q.geo && !q.done ? `<span>🗺️ <a data-act="mapgo" data-id="${q.id}">Karta</a></span>` : '';
   const repl = q.rep ? `<span>🔁 ${esc(repLabel(q.rep))}${q.rot ? ' · turas om' : ''}</span>` : '';
   const r = !q.done && q.rem?.find(r => r.at > Date.now());
   const took = !q.done && q.takenBy ? `<span>🙋 ${q.takenBy === me() ? 'Jag tar den' : esc(nameOf(q.takenBy)) + ' tar den'}</span>` : '';
@@ -358,7 +400,7 @@ function questCard(q) {
       <p class="appr"><span class="p">+${'♥'.repeat(Math.min(pts(q), 5))}</span> ${esc(from)} kommer uppskatta detta</p>
       ${desc ? `<p class="desc">${esc(desc)}</p>` : ''}
       ${q.img || q.doneImg ? `<div class="imgs">${imgTag(q.img, 'Bild')}${imgTag(q.doneImg, 'Klart-bild')}</div>` : ''}
-      ${secl || loc || due || rem || repl || took ? `<div class="meta">${secl}${took}${loc}${due}${repl}${rem}</div>` : ''}
+      ${secl || loc || geo || due || rem || repl || took ? `<div class="meta">${secl}${took}${loc}${geo}${due}${repl}${rem}</div>` : ''}
       ${prop}
       ${q.list || q.items?.length ? itemList(q) : ''}
       <div class="actions">
@@ -602,6 +644,9 @@ function questForm(q = {}) {
     <p class="small hint">Dagar gäller veckovis. Inget datum = startar idag.</p>
     ${pid ? `<label class="day"><input type="checkbox" name="rot" ${q.rot ? 'checked' : ''}> Turas om (byt mottagare varje gång)</label>` : ''}
     <label>Plats (valfritt)</label><input name="loc" placeholder="ICA Maxi, Drottninggatan…" value="${esc(q.loc)}">
+    <button type="button" class="btn ghost small" data-pick>🗺️ ${q.geo ? 'Flytta nål' : 'Sätt nål på karta'}</button>
+    <div class="pickmap hide"></div><input type="hidden" name="geo" value="${q.geo ? q.geo.lat + ',' + q.geo.lng : ''}">
+    ${q.geo ? '<label class="day"><input type="checkbox" name="nogeo"> Ta bort nål</label>' : ''}
     <label>Påminnelse (valfritt)</label>
     <div class="row">
       <div><input type="datetime-local" name="remat" value="${r0 && !r0.h ? localDT(r0.at) : ''}"></div>
@@ -613,6 +658,9 @@ function questForm(q = {}) {
     ${pid ? chips('remto', [['me', 'Påminn mig'], ['partner', 'Påminn ' + esc(nameOf(pid))]], r0 && r0.to !== me() ? 'partner' : 'me') : ''}
   `, f => {
     const o = Object.fromEntries(f);
+    const gs = o.geo, nogeo = o.nogeo === 'on';
+    delete o.geo; delete o.nogeo;
+    if (gs && !nogeo) { const [lat, lng] = gs.split(',').map(Number); o.geo = { lat, lng }; } else if (q.geo) o.geo = null;
     const file = o.img, noimg = o.noimg === 'on';
     delete o.img; delete o.noimg;
     const days = f.getAll('days').map(Number);
@@ -650,6 +698,11 @@ function questForm(q = {}) {
     save().catch(() => toast('Kunde inte spara'));
   });
   const bg = document.body.lastElementChild;
+  bg.querySelector('[data-pick]').addEventListener('click', e => {
+    const box = bg.querySelector('.pickmap'); e.currentTarget.remove(); box.classList.remove('hide');
+    import('./map.js').then(({ pickMap }) => pickMap(box, q.geo, g => { bg.querySelector('[name=geo]').value = g.lat + ',' + g.lng; }))
+      .catch(() => toast('Kunde inte ladda kartan'));
+  });
   bg.querySelector('.tpls')?.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const t = data.templates.find(x => x.id === (b.dataset.tpl || b.dataset.tdel)); if (!t) return;
@@ -706,7 +759,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab],[data-filter],[data-act],[data-setup]');
   if (!t || t.closest('.sheet')) return;
-  if (t.dataset.tab) { tab = t.dataset.tab; filter = tab === 'wishes' ? 'w-them' : 'tome'; return render(); }
+  if (t.dataset.tab) { tab = t.dataset.tab; filter = tab === 'wishes' ? 'w-them' : tab === 'plan' ? 'cal' : 'tome'; return render(); }
   if (t.dataset.filter) { filter = t.dataset.filter; return render(); }
   if (t.dataset.setup) {
     const name = $('#su-name').value.trim().slice(0, 40);
@@ -720,7 +773,10 @@ document.addEventListener('click', e => {
   const id = t.dataset.id;
   const q = data.quests.find(x => x.id === id), w = data.wishes.find(x => x.id === id);
   switch (t.dataset.act) {
-    case 'new': return tab === 'wishes' ? wishForm() : tab === 'rewards' ? rewardForm() : questForm();
+    case 'new': return tab === 'wishes' ? wishForm() : tab === 'rewards' ? rewardForm() : questForm(tab === 'plan' && calSel ? { due: calSel } : {});
+    case 'calday': calSel = calSel === id ? null : id; return render();
+    case 'calm': calM = new Date(calM.getFullYear(), calM.getMonth() + +id, 1); calSel = null; return render();
+    case 'mapgo': if (!q?.geo) return; tab = 'plan'; filter = 'map'; mapView = { c: [q.geo.lat, q.geo.lng], z: 15 }; return render();
     case 'redeem': { const r = data.rewards.find(x => x.id === id); if (!r || balance(me()) < r.cost) return toast('Inte tillräckligt med ♥');
       if (!confirm(`Lös in "${r.title}" för ${r.cost} ♥?`)) return;
       store.add('redeemed', { reward: r.id, title: r.title, cost: r.cost, by: me(), at: Date.now() }); return toast('🏆 Inlöst!'); }

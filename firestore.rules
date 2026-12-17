@@ -77,7 +77,11 @@ service cloud.firestore {
               && d.prop.due is string && d.prop.due.size() <= 10))
             && imgPath(d, 'img') && imgPath(d, 'doneImg')
             && (!('doneBy' in d) || d.doneBy == null || d.doneBy in hhData(h).members)
-            && (!('sec' in d) || d.sec == null || d.sec is bool);
+            && (!('sec' in d) || d.sec == null || d.sec is bool)
+            && (!('geo' in d) || d.geo == null || (d.geo is map
+              && d.geo.keys().hasOnly(['lat', 'lng']) && d.geo.keys().hasAll(['lat', 'lng'])
+              && d.geo.lat is number && d.geo.lng is number
+              && d.geo.lat >= 58.7 && d.geo.lat <= 60.2 && d.geo.lng >= 17.2 && d.geo.lng <= 19.5));
         }
         // A5: bildfält = sökväg i Storage inom detta hushåll, eller null.
         function imgPath(d, k) {

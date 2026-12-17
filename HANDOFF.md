@@ -20,11 +20,11 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Fas 1 klar: Vite, PWA, Netlify, anonym auth, hushåll, rules, rules-tester.
 - Fas 2 klar (PR #2, #4–#8): mottagare Mig/Partner/Båda, typ Måste/Om du hinner, kategori Hämta/lämna, inköpslista, kommentarer, påminnelser, push (FCM + `functions/`).
 - Push är **inte deployad**: kräver VAPID-nyckel (`VITE_FIREBASE_VAPID_KEY`), Blaze-plan och `firebase deploy --only firestore,functions` (se README).
-- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13), **A5** (PR #14), **A6** (PR #15), **A7** (PR #17), **A8** (PR #18).
+- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13), **A5** (PR #14), **A6** (PR #15), **A7** (PR #17), **A8** (PR #18), **A9** (PR #19).
 - Storage är **inte deployad**: aktivera Storage i konsolen + `firebase deploy --only storage` (se README).
 - **Firebase uppsatt:** projekt `side-quests-56792` (Spark). Config hårdkodad i `src/firebase.js` (env skriver över, `VITE_DEMO=1` = demo), `.firebaserc` pekar på projektet. Auth: Email/Password + Google påslagna i konsolen – appen använder **anonym** auth, så Anonymous måste också slås på. Storage avstängt (kräver Blaze) → bilduppladdning (A5) fungerar inte under testperioden. Testning lokalt på localhost, Netlify ej uppsatt. Firestore-rules måste deployas: `npx firebase deploy --only firestore`.
 - Bildfunktionen (A5) ignoreras tills vidare enligt användaren.
-- **Nästa: A9** (kalender och karta).
+- **Nästa: A10** (export/backup). Därefter Spår B.
 
 ## Struktur
 - `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`, A5: `uploadImg(hh, blob)→path`, `imgUrl(path)` (cachad download-URL), `delImg(path)`, `shrink(file)`).
@@ -36,11 +36,12 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - `data = { quests, wishes, comments, templates, rewards, redeemed, purchases, meta }`. `store` = `localStore` (demo) eller `firebaseStore` (moln) med `enter, subscribe, add, put, update, remove, setName, setLocked, removeMember, setBought`. Ny samling → lägg i båda stores (default i `data`, `read()`, cloud-`subscribe` `d` + `push()` + loop-listan).
 - Hjälpare: `me()`, `partnerId()`, `nameOf(uid)`, `isMine(q)`, `isFree(q)`, `pts(q)` (♥ = reward + 1 om frivilligt), `deadline(due)`, `localDT(ms)`, `commentsOf(qid)`, `unread(qid)`.
 - A6: `earned(q,u)` (doneBy, annars to/takenBy), `balance(u)` (HUD ♥ = mitt saldo), `streak(u)`, `weekStats(u)`.
-- UI: `render()` → `renderQuests/renderWishes/renderRewards/renderSettings`. Flikar: Uppdrag, Önskelista, Belöningar, Hushåll. `questCard(q)`, `itemList(q)`, `pushCard()`.
+- UI: `render()` → `renderQuests/renderWishes/renderRewards/renderSettings`. Flikar: Uppdrag, Plan (A9), Önskelista, Belöningar, Hushåll. `questCard(q)`, `itemList(q)`, `pushCard()`.
 - `sheet(html, onSubmit, ok='Spara')`: bottom-sheet utanför `#app`; `onSubmit` returnerar `false` = stannar öppen. `chips(name, opts, val)` = chip-väljare + dolt fält.
 - Klick: `data-act` i `switch` längst ned. Klick inne i `.sheet` ignoreras av den globala hanteraren.
 - `notifyNew` (toast vid nytt uppdrag/kommentar), `checkReminders` (var 30 s, dedup `sq-rem-{hh}-{qid}-{at}`), `refreshThread` (live kommentarsheet).
 - A7: `SECRET` (platshållartitel), `revealAt(due)`, `secretOf(q)` (null om dold), `hidden(q)`. `store.setSecret(id, {title,desc,reveal}|null)`, `store.add(kind, obj, id?)`. Moln: egna hemligheter via query `by == me`, partnerns via `getDoc` när `revealAt(due) <= nu` (koll vid quest-snapshot + varje minut).
+- A9: `renderPlan()` (filter `cal`/`map`), `calM`/`calSel` (vald månad/dag, + förifyller `due`), `drawPlanMap()` efter `render()`, `mapInst` tas bort vid varje render, `mapView` sparar vy. `src/map.js` (lazy chunk med Leaflet + CSS): `showMap(el, pins, view, onMove)`, `pickMap(el, geo, onPick)`, `BOUNDS`. Kort med `geo` har länken "🗺️ Karta" (`data-act="mapgo"`). **Obs:** `#map` = bakgrundens SVG – kartvyn heter `#qmap`/`.qmap`.
 - localStorage-nycklar: `sq-profile`, `sq-data-{hh}` (demo), `sq-read-{hh}-{qid}`, `sq-rem-…`, `sq-push`.
 
 ## Datamodell (Firestore)
@@ -51,6 +52,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
   - `to` = uid eller `'both'`. `kind` = `'must'|'free'`. `items` max 50, `rem` max 5. `remSent` skrivs av Cloud Function.
   - `doneBy?:uid|null` (A6, sätts vid klart, ownMoves = bara egen uid).
   - `img?`, `doneImg?` = Storage-sökväg `households/{h}/img/{id}.jpg` eller null (A5, regex i `imgPath`).
+  - `geo?:{lat,lng}|null` (A9, inom Stockholms län, kopieras av återkommande).
   - `validQuest` har ingen `hasOnly` → nya fält ok, men lägg till validering för dem.
 - `households/{h}/comments/{id}`: `{ q, by, text, at }` (hasOnly, by == uid, 1–500 tecken, ingen update, medlem får radera).
 - `households/{h}/tokens/{uid}`: `{ token, at }` (bara ägaren).
@@ -153,9 +155,14 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Länkförhandsvisning kräver serverhämtning (CORS): callable Cloud Function som hämtar `og:title/og:image`, eller visa bara domän.
 </details>
 
-### A9. Kalender och karta (Fas 4)
+### A9. Kalender och karta ✅ KLAR
+- Gjort: flik 🗓️ Plan med Kalender (månadsrutnät mån–sön, siffra = öppna, rött = försenat, ✓ = alla klara, tryck dag → kort) och Karta (Leaflet/OSM, `maxBounds` länet, pins = öppna uppdrag med `geo`, popup med titel). Formulär: "🗺️ Sätt nål på karta" → tryck på kartan; "Ta bort nål". Rules + test. Ingen geokodning.
+
+<details><summary>Ursprunglig plan</summary>
+
 - Kalender: ren klientvy från `due` (månadsrutnät). Ingen datamodell.
 - Karta: Leaflet + OSM-tiles. Bundla Leaflet via npm inklusive CSS (CSP tillåter inte CDN-script). Begränsa till Stockholms län (`maxBounds` ca [[58.7,17.2],[60.2,19.5]]). Lägg `geo: {lat, lng}` på quest; enklast att användaren trycker på kartan för att sätta nål (Nominatim-geokodning har användningsregler).
+</details>
 
 ### A10. Export/backup (Fas 5)
 - Knapp i Hushåll: ladda ner JSON av `data` (utan tokens och purchases).
