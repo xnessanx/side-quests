@@ -291,6 +291,21 @@ function render() {
   if (tab === 'plan' && filter === 'map') drawPlanMap();
 }
 
+// ---------- Adressökning (Nominatim/OpenStreetMap) ----------
+// Bara på knapptryck (ingen autocomplete) och max en sökning per sekund enligt Nominatims användningsregler.
+let geoLast = 0;
+async function geocode(text) {
+  const wait = geoLast + 1100 - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  geoLast = Date.now();
+  const u = new URL('https://nominatim.openstreetmap.org/search');
+  Object.entries({ format: 'jsonv2', q: text, countrycodes: 'se', viewbox: '17.2,60.2,19.5,58.7', bounded: 1, limit: 5, 'accept-language': 'sv' })
+    .forEach(([k, v]) => u.searchParams.set(k, v));
+  try {
+    const r = await fetch(u); if (!r.ok) return null;
+    return (await r.json()).map(h => ({ lat: +(+h.lat).toFixed(5), lng: +(+h.lon).toFixed(5), name: h.display_name.split(', ').slice(0, 3).join(', ') }));
+  } catch { return null; }
+}
+
 // ---------- Kalender och karta (A9) ----------
 let calM = null, calSel = null, mapView = null, mapInst = null;
 const qTitle = q => q.sec ? (secretOf(q) ? '🎁 ' + secretOf(q).title : SECRET) : q.title;
@@ -738,7 +753,9 @@ function questForm(q = {}) {
       <p class="small hint">Inget datum = startar idag.</p>
       ${pid ? `<label class="day"><input type="checkbox" name="rot" ${q.rot ? 'checked' : ''}> Turas om (byt mottagare varje gång)</label>` : ''}
     </div>
-    <label>Plats</label><input name="loc" placeholder="ICA Maxi, Drottninggatan…" value="${esc(q.loc)}">
+    <label for="f-loc">Plats</label><div class="locrow"><input id="f-loc" name="loc" placeholder="Adress eller ställe, t.ex. Drottninggatan 10" value="${esc(q.loc)}" enterkeyhint="search">
+      <button type="button" class="btn ghost" data-geo aria-label="Sök adressen på kartan">🔍</button></div>
+    <div class="geores" role="list" aria-live="polite"></div>
     <button type="button" class="btn ghost small" data-pick>🗺️ ${q.geo ? 'Flytta nål' : 'Sätt nål på karta'}</button>
     <div class="pickmap hide"></div><input type="hidden" name="geo" value="${q.geo ? q.geo.lat + ',' + q.geo.lng : ''}">
     ${q.geo ? '<label class="day"><input type="checkbox" name="nogeo"> Ta bort nål</label>' : ''}
@@ -800,11 +817,29 @@ function questForm(q = {}) {
     tog('.repx', v('every')); tog('.weekx', /week/.test(v('every')));
     const k = v('remk'); tog('.remx', k); tog('.rem-at', k === 'at'); tog('.rem-h', k === 'h');
   });
-  bg.querySelector('[data-pick]').addEventListener('click', e => {
-    const box = bg.querySelector('.pickmap'); e.currentTarget.remove(); box.classList.remove('hide');
-    import('./map.js').then(({ pickMap }) => pickMap(box, q.geo, g => { bg.querySelector('[name=geo]').value = g.lat + ',' + g.lng; }))
-      .catch(() => toast('Kunde inte ladda kartan'));
-  });
+  // A9 + adressökning: kartan öppnas en gång, sökträff flyttar nålen.
+  const setGeo = g => { bg.querySelector('[name=geo]').value = g.lat + ',' + g.lng; const ng = bg.querySelector('[name=nogeo]'); if (ng) ng.checked = false; };
+  let pick = null;
+  const openPick = () => pick ||= (bg.querySelector('[data-pick]')?.remove(), bg.querySelector('.pickmap').classList.remove('hide'),
+    import('./map.js').then(({ pickMap }) => pickMap(bg.querySelector('.pickmap'), q.geo, setGeo))
+      .catch(() => { pick = null; toast('Kunde inte ladda kartan'); }));
+  bg.querySelector('[data-pick]').addEventListener('click', openPick);
+  const res = bg.querySelector('.geores'), locIn = bg.querySelector('[name=loc]');
+  const search = async () => {
+    const t = locIn.value.trim(); if (t.length < 3) return toast('Skriv en adress först');
+    res.innerHTML = '<p class="small">Söker…</p>';
+    const hits = await geocode(t);
+    if (!hits) { res.innerHTML = '<p class="small">Sökningen fungerade inte – tryck på kartan i stället.</p>'; return; }
+    res.innerHTML = hits.length ? hits.map((h, i) => `<button type="button" role="listitem" data-hit="${i}">📍 ${esc(h.name)}</button>`).join('')
+      : '<p class="small">Hittade inget i Stockholms län. Prova gatunamn + nummer + ort, eller tryck på kartan.</p>';
+    res.onclick = async e => {
+      const b = e.target.closest('[data-hit]'); if (!b) return;
+      const h = hits[+b.dataset.hit]; res.innerHTML = ''; setGeo(h);
+      const m = await openPick(); m?.place(h);
+    };
+  };
+  bg.querySelector('[data-geo]').addEventListener('click', search);
+  locIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
   bg.querySelector('.tpls')?.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const t = data.templates.find(x => x.id === (b.dataset.tpl || b.dataset.tdel)); if (!t) return;

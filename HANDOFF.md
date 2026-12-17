@@ -25,6 +25,8 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - **Firebase uppsatt:** projekt `side-quests-56792` (Spark). Config hårdkodad i `src/firebase.js` (env skriver över, `VITE_DEMO=1` = demo), `.firebaserc` pekar på projektet. Auth: Email/Password + Google påslagna i konsolen – appen använder **anonym** auth, så Anonymous måste också slås på. Storage avstängt (kräver Blaze) → bilduppladdning (A5) fungerar inte under testperioden. Testning lokalt på localhost, Netlify ej uppsatt. Firestore-rules måste deployas: `npx firebase deploy --only firestore`.
 - Bildfunktionen (A5) ignoreras tills vidare enligt användaren.
 - Spår B klart: **B1** (PR #21), **B2** (PR #22), **B3** (PR #23), **B4** (PR #24), **B5** (PR #25).
+- **Adressökning** (PR #26): 🔍 bredvid Plats i `questForm` (eller Enter) → `geocode(text)` mot Nominatim (bara på knapptryck, max 1/s, `viewbox` = länet, `bounded=1`) → träfflista `.geores` → `setGeo()` + `openPick()` + `m.place(g)` (ny metod på kartan från `pickMap`). CSP `connect-src` har `https://nominatim.openstreetmap.org`. `inside(g)` exporteras från `map.js`.
+- **Användaren testar nu** appen på Netlify (Firebase: Anonymous på, rules publicerade). Testprotokoll gavs i chatten.
 - **Nästa:** inga planerade steg kvar. Fråga användaren vad som ska göras (förslag: deploya rules/Netlify, slå på Anonymous auth, testa på riktiga telefoner, egen kalender-/kartdesign, e-postlänk för kontoåterställning). Spår B kan göras med Sonnet.
 
 ## Struktur
@@ -157,7 +159,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 </details>
 
 ### A9. Kalender och karta ✅ KLAR
-- Gjort: flik 🗓️ Plan med Kalender (månadsrutnät mån–sön, siffra = öppna, rött = försenat, ✓ = alla klara, tryck dag → kort) och Karta (Leaflet/OSM, `maxBounds` länet, pins = öppna uppdrag med `geo`, popup med titel). Formulär: "🗺️ Sätt nål på karta" → tryck på kartan; "Ta bort nål". Rules + test. Ingen geokodning.
+- Gjort: flik 🗓️ Plan med Kalender (månadsrutnät mån–sön, siffra = öppna, rött = försenat, ✓ = alla klara, tryck dag → kort) och Karta (Leaflet/OSM, `maxBounds` länet, pins = öppna uppdrag med `geo`, popup med titel). Formulär: "🗺️ Sätt nål på karta" → tryck på kartan; "Ta bort nål". Rules + test. Geokodning tillagd senare (se Status: Adressökning).
 
 <details><summary>Ursprunglig plan</summary>
 
