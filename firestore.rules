@@ -50,7 +50,8 @@ service cloud.firestore {
         function validQuest(d) {
           return d.title is string && d.title.size() > 0 && d.title.size() <= 60
             && (d.to == 'both' || d.to in hhData(h).members)
-            && str(d, 'desc', 1000) && str(d, 'loc', 200);
+            && str(d, 'desc', 1000) && str(d, 'loc', 200)
+            && (!('kind' in d) || d.kind in ['must', 'free']);
         }
         allow read: if isMember(h);
         allow create: if isMember(h) && request.resource.data.from == uid() && validQuest(request.resource.data);

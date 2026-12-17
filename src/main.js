@@ -11,6 +11,7 @@ const CATS = {
   handla: { i: '🛒', n: 'Handla' },
   mat: { i: '☕', n: 'Mat & fika' },
   arende: { i: '👕', n: 'Ärenden' },
+  hamta: { i: '📦', n: 'Hämta/lämna' },
   fix: { i: '🔧', n: 'Fixa' },
   karlek: { i: '🎁', n: 'Kärlek' },
 };
@@ -123,6 +124,8 @@ let filter = 'tome';
 const me = () => profile.uid;
 // Partnerns uid, eller null tills hen gått med (demo-läget har en låtsaspartner).
 const isMine = q => q.to === me() || q.to === 'both';
+const isFree = q => q.kind === 'free';
+const pts = q => (+q.reward || 1) + (isFree(q) ? 1 : 0);
 const partnerId = () => (data.meta.members || []).find(u => u !== me()) || (store?.mode === 'demo' ? 'demo-partner' : null);
 const nameOf = u => data.meta.names?.[u] || (u === me() ? profile.name : 'Partner');
 
@@ -143,7 +146,7 @@ function dueLabel(d) {
 // ---------- Render ----------
 function render() {
   if (!profile) return renderSetup();
-  const hearts = data.quests.filter(q => q.done && isMine(q)).reduce((s, q) => s + (+q.reward || 1), 0);
+  const hearts = data.quests.filter(q => q.done && isMine(q)).reduce((s, q) => s + pts(q), 0);
   const open = data.quests.filter(q => !q.done && isMine(q)).length;
 
   let body = '';
@@ -181,8 +184,8 @@ function questCard(q) {
     <div class="card ${q.done ? 'done' : ''}">
       ${isNew ? '<div class="badge-new">NEW QUEST</div>' : ''}
       <div class="head"><div class="letter">${esc(from[0] || '?').toUpperCase()}</div><h3>${esc(q.title)}</h3></div>
-      <p class="desc">Till: ${esc(toLbl)}</p>
-      <p class="appr"><span class="p">+${'♥'.repeat(Math.min(+q.reward || 1, 5))}</span> ${esc(from)} kommer uppskatta detta</p>
+      <p class="desc">Till: ${esc(toLbl)} · ${isFree(q) ? '<span class="kind free">Om du hinner</span>' : '<span class="kind must">Måste</span>'}</p>
+      <p class="appr"><span class="p">+${'♥'.repeat(Math.min(pts(q), 5))}</span> ${esc(from)} kommer uppskatta detta</p>
       ${q.desc ? `<p class="desc">${esc(q.desc)}</p>` : ''}
       ${loc || due ? `<div class="meta">${loc}${due}</div>` : ''}
       <div class="actions">
@@ -200,7 +203,7 @@ function renderQuests() {
   let list = data.quests.filter(q =>
     filter === 'tome' ? isMine(q) && !q.done :
     filter === 'sent' ? q.from === me() && q.to !== me() && !q.done : q.done);
-  list.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || b.created - a.created);
+  list.sort((a, b) => isFree(a) - isFree(b) || (a.due || '9999').localeCompare(b.due || '9999') || b.created - a.created);
   if (filter === 'done') list.sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
   const seg = [['tome', 'Till mig'], ['sent', `Till ${nameOf(partnerId())}`], ['done', 'Avklarade']]
     .map(([k, n]) => `<button data-filter="${k}" class="${filter === k ? 'on' : ''}">${esc(n)}</button>`).join('');
@@ -300,6 +303,7 @@ function questForm(q = {}) {
   sheet(`
     <h2>${q.id ? 'Ändra uppdrag' : 'Nytt uppdrag'}</h2>
     <label>Till</label>${chips('to', opts, cur)}
+    <label>Typ</label>${chips('kind', [['must', '❗ Måste'], ['free', '🌿 Om du hinner (+1 ♥)']], q.kind || 'must')}
     <label>Uppdrag</label><input name="title" required maxlength="60" placeholder="Hämta kemtvätten" value="${esc(q.title)}">
     <label>Beskrivning</label><textarea name="desc" placeholder="Snälla snälla">${esc(q.desc)}</textarea>
     <label>Kategori</label>${chips('cat', Object.entries(CATS).map(([k, c]) => [k, c.i + ' ' + c.n]), q.cat || 'hem')}
@@ -334,7 +338,7 @@ function wishForm(w = {}) {
 function missionPassed(q) {
   const el = document.createElement('div');
   el.className = 'passed';
-  el.innerHTML = `<div><div class="big">MISSION PASSED</div><div class="sub">+${'♥'.repeat(+q.reward || 1)} RESPEKT</div></div>`;
+  el.innerHTML = `<div><div class="big">MISSION PASSED</div><div class="sub">+${'♥'.repeat(pts(q))} RESPEKT</div></div>`;
   document.body.append(el);
   navigator.vibrate?.(200);
   setTimeout(() => el.remove(), 2700);
