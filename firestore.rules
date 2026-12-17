@@ -43,7 +43,17 @@ service cloud.firestore {
         && request.resource.data.names.keys().hasOnly([uid()])
         && validName(request.resource.data.names[uid()])
         && request.resource.data.locked == false;
-      allow update: if signedIn() && (isJoin() || isRename() || isLock());
+      // Ta bort partnern (t.ex. förlorad enhet): kvar blir bara jag, eget namn orört, upplåst.
+      function isRemove() {
+        return uid() in resource.data.members
+          && resource.data.members.size() == 2
+          && request.resource.data.members == [uid()]
+          && changed().hasOnly(['members', 'names', 'locked'])
+          && request.resource.data.names.keys().hasOnly([uid()])
+          && request.resource.data.names[uid()] == resource.data.names[uid()]
+          && request.resource.data.locked == false;
+      }
+      allow update: if signedIn() && (isJoin() || isRename() || isLock() || isRemove());
       allow delete: if false;
 
       match /quests/{q} {
@@ -64,6 +74,7 @@ service cloud.firestore {
       // FCM-token per enhet. Bara ägaren skriver/läser; Cloud Functions läser via admin.
       match /tokens/{u} {
         allow read, write: if isMember(h) && u == uid();
+        allow delete: if isMember(h) && !(u in hhData(h).members);
       }
 
       match /comments/{c} {
@@ -88,7 +99,7 @@ service cloud.firestore {
         allow read: if isMember(h);
         allow create: if isMember(h) && validWish(request.resource.data);
         allow update: if isMember(h) && resource.data.owner == uid() && validWish(request.resource.data);
-        allow delete: if isMember(h) && resource.data.owner == uid();
+        allow delete: if isMember(h) && (resource.data.owner == uid() || !(resource.data.owner in hhData(h).members));
       }
 
       // "Köpt"-status i egen samling. Bara den som INTE äger önskningen kan läsa/skriva.

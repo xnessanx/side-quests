@@ -2,7 +2,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, arrayUnion } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, arrayUnion, deleteField } from 'firebase/firestore';
 
 const HH = 'ABCDEFGHJKLM';
 let env;
@@ -95,4 +95,27 @@ test('tokens: bara egen token', async () => {
   await assertFails(setDoc(t('a', 'b'), { token: 'x', at: 1 }));
   await assertFails(getDoc(t('b', 'a')));
   await assertFails(setDoc(t('x', 'x'), { token: 'x', at: 1 }));
+});
+
+test('ta bort medlem: partner ok, icke-medlem nekas, ingen främmande uid', async () => {
+  await create(); await join('b');
+  const rm = (u, o, extra = {}) => updateDoc(hh(u), { members: [u], ['names.' + o]: deleteField(), locked: false, ...extra });
+  await assertFails(rm('c', 'a'));
+  await assertFails(updateDoc(hh('a'), { members: ['a', 'x'], 'names.b': deleteField() }));
+  await assertFails(updateDoc(hh('a'), { members: ['a'], 'names.b': deleteField(), 'names.x': 'X', locked: false }));
+  await assertFails(rm('a', 'b', { 'names.a': 'Ny' }));
+  await updateDoc(hh('a'), { locked: true });
+  await assertSucceeds(rm('a', 'b'));
+  await assertSucceeds(join('c'));
+  // städning efter borttagen: token och önskningar
+  await env.withSecurityRulesDisabled(async c => {
+    const f = c.firestore();
+    await setDoc(doc(f, 'households', HH, 'tokens', 'b'), { token: 'x', at: 1 });
+    await setDoc(doc(f, 'households', HH, 'wishes', 'w1'), { title: 'X', owner: 'b' });
+    await setDoc(doc(f, 'households', HH, 'wishes', 'w2'), { title: 'Y', owner: 'c' });
+  });
+  await assertSucceeds(deleteDoc(doc(db('a'), 'households', HH, 'tokens', 'b')));
+  await assertSucceeds(deleteDoc(doc(db('a'), 'households', HH, 'wishes', 'w1')));
+  await assertFails(deleteDoc(doc(db('a'), 'households', HH, 'wishes', 'w2')));
+  await assertFails(deleteDoc(doc(db('a'), 'households', HH, 'tokens', 'c')));
 });
