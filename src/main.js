@@ -135,7 +135,9 @@ async function firebaseStore(hh) {
   };
 }
 
+const loading = () => { $('#app').innerHTML = `<div class="loading" role="status"><div class="title">SIDE QUESTS</div><span class="spin" aria-hidden="true"></span>Ansluter till hushållet…</div>`; };
 async function connect() {
+  loading();
   try {
     store = hasCloud() ? await firebaseStore(profile.hh) : localStore(profile.hh);
     profile.uid = store.uid;
@@ -190,7 +192,7 @@ function checkReminders() {
       const msg = '⏰ ' + q.title + (q.due ? ' (senast ' + q.due + ')' : '');
       toast(msg); navigator.vibrate?.([200, 100, 200]);
       if (window.Notification?.permission === 'granted')
-        navigator.serviceWorker?.ready.then(reg => reg.showNotification('Side Quests', { body: msg, icon: '/icon.svg', tag: k }))
+        navigator.serviceWorker?.ready.then(reg => reg.showNotification('Side Quests', { body: msg, icon: '/icon-192.png', tag: k }))
           .catch(() => new Notification('Side Quests', { body: msg }));
     }
   }
@@ -599,14 +601,17 @@ function renderRewards() {
   const bal = balance(me());
   const hist = [...data.redeemed].sort((a, b) => b.at - a.at).slice(0, 20);
   return `
-  <div class="card m-b">
-    <h3>Den här veckan</h3>
-    ${people.map(u => { const w = weekStats(u), st = streak(u); return `<p class="desc"><b>${esc(nameOf(u))}</b>: ${w.n} klara · +${w.hearts} ♥${w.top ? ` · mest ${w.top.i} ${w.top.n}` : ''} · 🔥 ${st} ${st === 1 ? 'dag' : 'dagar'} i rad · saldo ${balance(u)} ♥</p>`; }).join('')}
-  </div>
+  <h2 class="sect">Den här veckan</h2>
+  <div class="week m-b">${people.map(u => { const w = weekStats(u), st = streak(u); return `<div class="wk${u === me() ? ' me' : ''}">
+    <div class="wk-name">${esc(nameOf(u))}</div>
+    <dl><div><dt>Klara</dt><dd>${w.n}</dd></div><div><dt>Intjänat</dt><dd>+${w.hearts} ♥</dd></div>
+      <div><dt>Streak</dt><dd>🔥 ${st}</dd></div><div><dt>Saldo</dt><dd>${balance(u)} ♥</dd></div></dl>
+    <p class="small">${w.top ? `Mest ${w.top.i} ${esc(w.top.n)}` : 'Inget klart än i veckan'}</p></div>`; }).join('')}</div>
   <div class="card m-b">
     <h3>Butik</h3>
     <p class="small">Ditt saldo: <b>${bal} ♥</b>. Lägg till belöningar med +.</p>
-    ${data.rewards.length ? data.rewards.map(r => `<div class="reward"><span>${esc(r.title)} <b>${r.cost} ♥</b></span>
+    ${data.rewards.length ? [...data.rewards].sort((a, b) => a.cost - b.cost).map(r => `<div class="reward"><span class="rw-t">${esc(r.title)} <b class="cost">${r.cost} ♥</b>
+      ${bal < r.cost ? `<progress max="${r.cost}" value="${bal}" aria-label="${bal} av ${r.cost} hjärtan"></progress><span class="small">${r.cost - bal} ♥ kvar</span>` : '<span class="small ok">✓ Råd nu</span>'}</span>
       <span><button class="btn small" data-act="redeem" data-id="${r.id}" ${bal < r.cost ? 'disabled' : ''}>Lös in</button>
       ${r.by === me() ? `<button class="btn ghost small" data-act="rwedit" data-id="${r.id}">Ändra</button>` : ''}
       <button class="btn ghost small" data-act="rwdel" data-id="${r.id}" aria-label="Ta bort belöning">✕</button></span></div>`).join('')

@@ -1,7 +1,7 @@
 // Enkel service worker: nätverk först, cache som reserv (offline-skal).
-const CACHE = 'sq-v1';
+const CACHE = 'sq-v2';
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/', '/manifest.webmanifest', '/icon.svg'])));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'])));
   self.skipWaiting();
 });
 self.addEventListener('activate', e => {
@@ -28,5 +28,5 @@ self.addEventListener('notificationclick', e => {
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data?.json()?.data || {}; } catch {}
-  e.waitUntil(self.registration.showNotification(d.title || 'Side Quests', { body: d.body || '', icon: '/icon.svg', tag: d.tag }));
+  e.waitUntil(self.registration.showNotification(d.title || 'Side Quests', { body: d.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: d.tag }));
 });
