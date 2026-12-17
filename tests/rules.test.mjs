@@ -46,6 +46,8 @@ test('bara medlemmar läser/skriver uppdrag', async () => {
   await assertSucceeds(setDoc(doc(db('a'), `households/${HH}/quests/q1`), q));
   await assertFails(setDoc(doc(db('a'), `households/${HH}/quests/q2`), { ...q, from: 'b' }));
   await assertFails(setDoc(doc(db('a'), `households/${HH}/quests/q3`), { ...q, to: 'x' }));
+  await assertSucceeds(setDoc(doc(db('a'), `households/${HH}/quests/q4`), { ...q, to: 'both' }));
+  await assertSucceeds(setDoc(doc(db('a'), `households/${HH}/quests/q5`), { ...q, to: 'a' }));
   await assertFails(getDoc(doc(db('x'), `households/${HH}/quests/q1`)));
   await assertSucceeds(getDoc(doc(db('b'), `households/${HH}/quests/q1`)));
 });
