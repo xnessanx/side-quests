@@ -50,6 +50,9 @@ test('bara medlemmar läser/skriver uppdrag', async () => {
   await assertSucceeds(setDoc(doc(db('a'), `households/${HH}/quests/q5`), { ...q, to: 'a' }));
   await assertSucceeds(setDoc(doc(db('a'), `households/${HH}/quests/q6`), { ...q, kind: 'free' }));
   await assertFails(setDoc(doc(db('a'), `households/${HH}/quests/q7`), { ...q, kind: 'maybe' }));
+  await assertSucceeds(setDoc(doc(db('a'), `households/${HH}/quests/q8`), { ...q, items: [{ t: 'Mjölk', d: false }] }));
+  await assertFails(setDoc(doc(db('a'), `households/${HH}/quests/q9`), { ...q, items: Array.from({ length: 51 }, () => ({ t: 'x', d: false })) }));
+  await assertSucceeds(updateDoc(doc(db('b'), `households/${HH}/quests/q8`), { items: [{ t: 'Mjölk', d: true }] }));
   await assertFails(getDoc(doc(db('x'), `households/${HH}/quests/q1`)));
   await assertSucceeds(getDoc(doc(db('b'), `households/${HH}/quests/q1`)));
 });

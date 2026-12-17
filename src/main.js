@@ -188,6 +188,7 @@ function questCard(q) {
       <p class="appr"><span class="p">+${'♥'.repeat(Math.min(pts(q), 5))}</span> ${esc(from)} kommer uppskatta detta</p>
       ${q.desc ? `<p class="desc">${esc(q.desc)}</p>` : ''}
       ${loc || due ? `<div class="meta">${loc}${due}</div>` : ''}
+      ${q.list || q.items?.length ? itemList(q) : ''}
       <div class="actions">
         ${q.done
           ? `<button class="btn ghost" data-act="undo" data-id="${q.id}">Ångra</button>`
@@ -197,6 +198,26 @@ function questCard(q) {
       </div>
     </div>
   </div>`;
+}
+
+function itemList(q) {
+  const items = q.items || [];
+  return `<ul class="items">${items.map((it, i) => `<li class="${it.d ? 'on' : ''}">
+    <button class="tick" data-act="tick" data-id="${q.id}" data-i="${i}">${it.d ? '☑' : '☐'}</button><span>${esc(it.t)}</span>
+    <button class="x" data-act="rmitem" data-id="${q.id}" data-i="${i}" aria-label="Ta bort">✕</button></li>`).join('')}</ul>
+    ${!q.done && items.length < 50 ? `<button class="btn ghost small" data-act="additem" data-id="${q.id}">+ Rad</button>` : ''}`;
+}
+
+function itemForm(q) {
+  sheet(`<h2>${q ? 'Lägg till rad' : '🛒 Vi behöver'}</h2>
+    <label>Vara</label><input name="t" required maxlength="80" placeholder="Mjölk">`, f => {
+    const t = f.get('t').trim(); if (!t) return false;
+    const target = q || data.quests.find(x => x.list && !x.done && (x.items || []).length < 50);
+    if (target) store.update('quests', target.id, { items: [...(target.items || []), { t, d: false }] });
+    else store.add('quests', { title: 'Handla', desc: '', cat: 'handla', kind: 'must', reward: 1, due: '', loc: '',
+      list: true, items: [{ t, d: false }], to: 'both', from: me(), done: false, created: Date.now() });
+    toast('🛒 ' + t + ' tillagd');
+  });
 }
 
 function renderQuests() {
@@ -212,7 +233,7 @@ function renderQuests() {
     sent: ['INGA SKICKADE', `Tryck + för att skicka ${esc(nameOf(partnerId()))} på ett uppdrag.`],
     done: ['INGET KLART ÄN', 'Avklarade uppdrag hamnar här.'],
   }[filter];
-  return `<div class="seg">${seg}</div>` + (list.length ? list.map(questCard).join('') :
+  return `<div class="seg">${seg}</div><button class="btn ghost full need" data-act="need">🛒 Vi behöver…</button>` + (list.length ? list.map(questCard).join('') :
     `<div class="empty"><div class="title">${empty[0]}</div>${empty[1]}</div>`);
 }
 
@@ -366,6 +387,13 @@ document.addEventListener('click', e => {
     case 'done': store.update('quests', id, { done: true, doneAt: Date.now() }); return missionPassed(q);
     case 'undo': return store.update('quests', id, { done: false, doneAt: null });
     case 'edit': return questForm(q);
+    case 'need': return itemForm();
+    case 'additem': return itemForm(q);
+    case 'tick': case 'rmitem': {
+      const i = +t.dataset.i, items = [...(q.items || [])];
+      if (t.dataset.act === 'tick') items[i] = { ...items[i], d: !items[i].d }; else items.splice(i, 1);
+      return store.update('quests', id, { items });
+    }
     case 'del': if (confirm('Ta bort uppdraget?')) store.remove('quests', id); return;
     case 'wedit': return wishForm(w);
     case 'wdel': if (confirm('Ta bort önskningen?')) store.remove('wishes', id); return;
