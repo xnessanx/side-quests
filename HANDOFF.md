@@ -20,8 +20,8 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Fas 1 klar: Vite, PWA, Netlify, anonym auth, hushåll, rules, rules-tester.
 - Fas 2 klar (PR #2, #4–#8): mottagare Mig/Partner/Båda, typ Måste/Om du hinner, kategori Hämta/lämna, inköpslista, kommentarer, påminnelser, push (FCM + `functions/`).
 - Push är **inte deployad**: kräver VAPID-nyckel (`VITE_FIREBASE_VAPID_KEY`), Blaze-plan och `firebase deploy --only firestore,functions` (se README).
-- Spår A pågår. Klart: **A1** (PR #10).
-- **Nästa: A2** (återkommande sysslor).
+- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11).
+- **Nästa: A3** (status och föreslå annan dag).
 
 ## Struktur
 - `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`).
@@ -30,7 +30,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Kommandon: `npm run build`, `npm run test:rules` (emulator; firebase-tools låst till v14 p.g.a. Java 21), `node --check functions/index.js`.
 
 ### main.js – viktiga delar
-- `data = { quests, wishes, comments, purchases, meta }`. `store` = `localStore` (demo) eller `firebaseStore` (moln) med `enter, subscribe, add, update, remove, setName, setLocked, setBought`. Ny samling → lägg i båda stores (default i `read()`, och i subscribe-loopen `['quests','wishes','comments']`).
+- `data = { quests, wishes, comments, purchases, meta }`. `store` = `localStore` (demo) eller `firebaseStore` (moln) med `enter, subscribe, add, put, update, remove, setName, setLocked, removeMember, setBought`. Ny samling → lägg i båda stores (default i `read()`, och i subscribe-loopen `['quests','wishes','comments']`).
 - Hjälpare: `me()`, `partnerId()`, `nameOf(uid)`, `isMine(q)`, `isFree(q)`, `pts(q)` (♥ = reward + 1 om frivilligt), `deadline(due)`, `localDT(ms)`, `commentsOf(qid)`, `unread(qid)`.
 - UI: `render()` → `renderQuests/renderWishes/renderSettings`. `questCard(q)`, `itemList(q)`, `pushCard()`.
 - `sheet(html, onSubmit, ok='Spara')`: bottom-sheet utanför `#app`; `onSubmit` returnerar `false` = stannar öppen. `chips(name, opts, val)` = chip-väljare + dolt fält.
@@ -41,6 +41,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 ## Datamodell (Firestore)
 - `households/{kod}`: `{ members:[uid,uid], names:{uid:namn}, locked, created }`. Kod = doc-id, 12 tecken.
 - `households/{h}/quests/{id}`: `{ title, desc, cat, due, reward, kind, loc, from, to, done, doneAt, created, list?, items?:[{t,d}], rem?:[{at,to,h?}], remSent? }`.
+  - Även `rep?:{every:'day'|'week'|'2week'|'month', days?:[0-6]}`, `rot?:bool`, `ser?:string` (A2).
   - `to` = uid eller `'both'`. `kind` = `'must'|'free'`. `items` max 50, `rem` max 5. `remSent` skrivs av Cloud Function.
   - `validQuest` har ingen `hasOnly` → nya fält ok, men lägg till validering för dem.
 - `households/{h}/comments/{id}`: `{ q, by, text, at }` (hasOnly, by == uid, 1–500 tecken, ingen update, medlem får radera).
@@ -68,10 +69,16 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Tester: ta bort partner ok, icke-medlem nekas, kan inte lägga till främmande uid samtidigt.
 </details>
 
-### A2. Återkommande sysslor (Fas 3)
+### A2. Återkommande sysslor ✅ KLAR
+- Gjort: fält `rep:{every, days?}`, `rot`, `ser` (serie-id = första questens id). `nextDue()`, `spawnNext()` i `case 'done'`, `store.put(kind,id,obj)` (setDoc med id `{ser}-{due}`; moln: fel ignoreras om partnern redan skapat). Påminnelser med `h` följer med. Formulär: chips Återkommande + veckodags-checkboxar (`label.day`) + "Turas om". Kort visar 🔁. Inget datum → idag. Ändra till "Nej" sätter `rep:null, rot:null`.
+- Rules: `rep` map med hasOnly every/days, `rot` bool/null, `ser` sträng ≤ 40. Tester.
+
+<details><summary>Ursprunglig plan</summary>
+
 - Fält på quest: `rep: { every: 'day'|'week'|'2week'|'month', days?: [0-6] }`, `rot?: true`.
 - När en återkommande blir klar: skapa nästa förekomst (ny quest med nästa `due`, samma `rep`, roterad `to` om `rot`). Gör det på klienten i `case 'done'`. Undvik dubbletter om båda klickar: deterministiskt id `{serieId}-{due}` + `setDoc`.
 - Rules: validera `rep` (every i listan, days lista ≤ 7).
+</details>
 
 ### A3. Status och föreslå annan dag (Fas 3)
 - `status: 'new'|'taken'` + befintliga `done` (behåll för bakåtkompatibilitet och Cloud Function). `takenBy: uid`.

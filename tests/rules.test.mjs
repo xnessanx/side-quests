@@ -119,3 +119,16 @@ test('ta bort medlem: partner ok, icke-medlem nekas, ingen främmande uid', asyn
   await assertFails(deleteDoc(doc(db('a'), 'households', HH, 'wishes', 'w2')));
   await assertFails(deleteDoc(doc(db('a'), 'households', HH, 'tokens', 'c')));
 });
+
+test('återkommande: rep valideras, deterministiskt id skrivs inte över av partner', async () => {
+  await create(); await join('b');
+  const q = (u, id, extra) => setDoc(doc(db(u), 'households', HH, 'quests', id), { title: 'Disk', from: u, to: 'both', done: false, ...extra });
+  await assertSucceeds(q('a', 's1', { rep: { every: 'week', days: [1, 4] }, rot: true }));
+  await assertFails(q('a', 's2', { rep: { every: 'year' } }));
+  await assertFails(q('a', 's3', { rep: { every: 'week', days: [0, 1, 2, 3, 4, 5, 6, 0] } }));
+  await assertFails(q('a', 's4', { rep: { every: 'day', x: 1 } }));
+  await assertFails(q('a', 's5', { rot: 'ja' }));
+  await assertSucceeds(q('a', 's1-2026-01-05', { rep: { every: 'day' }, ser: 's1', due: '2026-01-05' }));
+  await assertFails(q('b', 's1-2026-01-05', { rep: { every: 'day' }, ser: 's1', due: '2026-01-05' }));
+  await assertSucceeds(updateDoc(doc(db('b'), 'households', HH, 'quests', 's1'), { rep: null, rot: null }));
+});
