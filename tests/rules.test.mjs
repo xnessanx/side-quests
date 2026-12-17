@@ -256,3 +256,16 @@ test('önskelista: occ i listan, prio 1–3', async () => {
   await assertSucceeds(updateDoc(w('o1'), { prio: 1, occ: 'fodd' }));
   await assertFails(updateDoc(doc(db('b'), `households/${HH}/wishes/o1`), { prio: 2 }));
 });
+
+test('karta: geo inom Stockholms län', async () => {
+  await create(); await join('b');
+  const q = id => doc(db('a'), `households/${HH}/quests/${id}`);
+  const base = { title: 'Hämta', from: 'a', to: 'b', done: false };
+  await assertSucceeds(setDoc(q('g1'), { ...base, geo: { lat: 59.33, lng: 18.07 } }));
+  await assertSucceeds(setDoc(q('g2'), { ...base, geo: null }));
+  await assertFails(setDoc(q('g3'), { ...base, geo: { lat: 57.7, lng: 11.97 } }));
+  await assertFails(setDoc(q('g4'), { ...base, geo: { lat: 59.33 } }));
+  await assertFails(setDoc(q('g5'), { ...base, geo: { lat: 59.33, lng: 18.07, x: 1 } }));
+  await assertFails(setDoc(q('g6'), { ...base, geo: { lat: '59.33', lng: 18.07 } }));
+  await assertSucceeds(updateDoc(q('g1'), { geo: null }));
+});
