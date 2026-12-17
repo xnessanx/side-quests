@@ -74,7 +74,12 @@ service cloud.firestore {
             && (!('takenBy' in d) || d.takenBy == null || d.takenBy in hhData(h).members)
             && (!('prop' in d) || d.prop == null || (d.prop is map
               && d.prop.keys().hasOnly(['due', 'by'])
-              && d.prop.due is string && d.prop.due.size() <= 10));
+              && d.prop.due is string && d.prop.due.size() <= 10))
+            && imgPath(d, 'img') && imgPath(d, 'doneImg');
+        }
+        // A5: bildfält = sökväg i Storage inom detta hushåll, eller null.
+        function imgPath(d, k) {
+          return !(k in d) || d[k] == null || (d[k] is string && d[k].matches('households/' + h + '/img/[A-Za-z0-9_-]{1,40}[.]jpg'));
         }
         // A3: bara jag kan ta ett uppdrag (takenBy) eller lägga ett förslag (prop.by) i mitt namn.
         function ownMoves(nd, od) {

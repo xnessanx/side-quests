@@ -42,3 +42,35 @@ export async function enablePush(hh, onFg) {
   m.onMessage(messaging, p => onFg?.(p.data || {}));
   return token;
 }
+
+// A5: bilder i Storage under households/{hh}/img/{id}.jpg. Fältet på questen = sökvägen.
+const st = async () => { const s = await import('firebase/storage'); await fb(); return { s, store: s.getStorage() }; };
+export async function uploadImg(hh, blob) {
+  const { s, store } = await st();
+  const path = `households/${hh}/img/${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}.jpg`;
+  await s.uploadBytes(s.ref(store, path), blob, { contentType: 'image/jpeg' });
+  return path;
+}
+const urls = new Map();
+export function imgUrl(path) {
+  if (!urls.has(path)) urls.set(path, st().then(({ s, store }) => s.getDownloadURL(s.ref(store, path))).catch(() => { urls.delete(path); return ''; }));
+  return urls.get(path);
+}
+export async function delImg(path) {
+  if (!path) return;
+  const { s, store } = await st();
+  return s.deleteObject(s.ref(store, path)).catch(() => {});
+}
+
+// Komprimera: max 1280 px, JPEG, sänk kvalitet tills < 300 kB.
+export async function shrink(file) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close?.();
+  let q = 0.7, b;
+  do { b = await new Promise(r => c.toBlob(r, 'image/jpeg', q)); q -= 0.15; } while (b.size > 300e3 && q > 0.2);
+  return b;
+}

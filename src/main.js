@@ -1,6 +1,6 @@
 // Side Quests — uppdrag & önskelista för två, synkat via Firebase Firestore.
 import './style.css';
-import { hasCloud, fb, enablePush } from './firebase.js';
+import { hasCloud, fb, enablePush, uploadImg, imgUrl, delImg, shrink } from './firebase.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -245,7 +245,22 @@ function render() {
       ${[['quests', '📍', 'Uppdrag'], ['wishes', '🎁', 'Önskelista'], ['settings', '⚙️', 'Hushåll']]
         .map(([k, i, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}"><span class="i">${i}</span>${n}</button>`).join('')}
     </nav>`;
+  showImgs();
 }
+
+// ---------- Bilder (A5) ----------
+// <img data-img="sökväg"> får src när nedladdnings-URL:en är hämtad (cachas i firebase.js).
+function showImgs() {
+  document.querySelectorAll('img[data-img]:not([src])').forEach(el => imgUrl(el.dataset.img).then(u => { if (u) el.src = u; else el.remove(); }));
+}
+async function upload(file) {
+  if (!file?.size) return null;
+  if (store?.mode !== 'cloud') { toast('📷 Bilder kräver molnläge'); return null; }
+  if (!file.type.startsWith('image/')) { toast('Välj en bild'); return null; }
+  toast('📷 Laddar upp…');
+  try { return await uploadImg(profile.hh, await shrink(file)); } catch { toast('Uppladdningen misslyckades'); return null; }
+}
+const imgTag = (path, lbl) => path ? `<figure class="qimg"><img data-img="${esc(path)}" alt="${lbl}"><figcaption>${lbl}</figcaption></figure>` : '';
 
 // ---------- Återkommande ----------
 const REPS = { day: 'Varje dag', week: 'Varje vecka', '2week': 'Varannan vecka', month: 'Varje månad' };
@@ -310,6 +325,7 @@ function questCard(q) {
       <p class="desc">Till: ${esc(toLbl)} · ${isFree(q) ? '<span class="kind free">Om du hinner</span>' : '<span class="kind must">Måste</span>'}</p>
       <p class="appr"><span class="p">+${'♥'.repeat(Math.min(pts(q), 5))}</span> ${esc(from)} kommer uppskatta detta</p>
       ${q.desc ? `<p class="desc">${esc(q.desc)}</p>` : ''}
+      ${q.img || q.doneImg ? `<div class="imgs">${imgTag(q.img, 'Bild')}${imgTag(q.doneImg, 'Klart-bild')}</div>` : ''}
       ${loc || due || rem || repl || took ? `<div class="meta">${took}${loc}${due}${repl}${rem}</div>` : ''}
       ${prop}
       ${q.list || q.items?.length ? itemList(q) : ''}
@@ -317,7 +333,7 @@ function questCard(q) {
         <button class="btn ghost" data-act="comments" data-id="${q.id}">💬 ${commentsOf(q.id).length}${unread(q.id) ? ` <span class="unread">${unread(q.id)}</span>` : ''}</button>
         ${q.done
           ? `<button class="btn ghost" data-act="undo" data-id="${q.id}">Ångra</button>`
-          : mine ? `<button class="btn" data-act="done" data-id="${q.id}">✓ Klart</button>` : ''}
+          : mine ? `<button class="btn" data-act="done" data-id="${q.id}">✓ Klart</button>${store?.mode !== 'cloud' ? '' : `<label class="btn ghost" aria-label="Klart med bild">📷<input type="file" accept="image/*" hidden data-doneimg="${q.id}"></label>`}` : ''}
         ${!q.done && mine ? `<button class="btn ghost" data-act="${q.takenBy ? 'drop' : 'take'}" data-id="${q.id}">${q.takenBy ? 'Släpp' : '🙋 Jag tar den'}</button>` : ''}
         ${!q.done && mine && q.from !== me() && !q.prop ? `<button class="btn ghost" data-act="prop" data-id="${q.id}">📅 Annan dag</button>` : ''}
         <button class="btn ghost" data-act="tpl" data-id="${q.id}" aria-label="Spara som mall">📋</button>
@@ -500,9 +516,14 @@ function questForm(q = {}) {
       <div><input type="datetime-local" name="remat" value="${r0 && !r0.h ? localDT(r0.at) : ''}"></div>
       <div><input type="number" name="remh" min="1" max="168" placeholder="el. h före deadline" value="${r0?.h || ''}"></div>
     </div>
+    <label>Bild (valfritt)</label>${store?.mode === 'cloud'
+      ? `<input type="file" name="img" accept="image/*">${q.img ? '<label class="day"><input type="checkbox" name="noimg"> Ta bort nuvarande bild</label>' : ''}`
+      : '<p class="small hint">📷 Bilder kräver molnläge.</p>'}
     ${pid ? chips('remto', [['me', 'Påminn mig'], ['partner', 'Påminn ' + esc(nameOf(pid))]], r0 && r0.to !== me() ? 'partner' : 'me') : ''}
   `, f => {
     const o = Object.fromEntries(f);
+    const file = o.img, noimg = o.noimg === 'on';
+    delete o.img; delete o.noimg;
     const days = f.getAll('days').map(Number);
     delete o.days; delete o.every;
     if (f.get('every')) {
@@ -520,8 +541,14 @@ function questForm(q = {}) {
     o.title = o.title.trim(); o.reward = +o.reward;
     o.to = o.to === 'both' ? 'both' : o.to === 'partner' ? pid : me();
     if (!q.id && q.items?.length) { o.items = q.items.map(t => ({ t, d: false })); if (q.list) o.list = true; }
-    if (q.id) store.update('quests', q.id, o);
-    else { store.add('quests', { ...o, from: me(), done: false, status: 'new', created: Date.now() }); toast('📍 Uppdrag skapat'); }
+    const save = async () => {
+      const img = await upload(file);
+      if (img || (noimg && q.img)) { o.img = img; delImg(q.img); }
+      if (q.id) return store.update('quests', q.id, o);
+      if (img) o.img = img; else delete o.img;
+      await store.add('quests', { ...o, from: me(), done: false, status: 'new', created: Date.now() }); toast('📍 Uppdrag skapat');
+    };
+    save().catch(() => toast('Kunde inte spara'));
   });
   const bg = document.body.lastElementChild;
   bg.querySelector('.tpls')?.addEventListener('click', e => {
@@ -566,6 +593,14 @@ function missionPassed(q) {
 }
 
 // ---------- Händelser ----------
+// Klart med bild: filväljaren på kortet.
+document.addEventListener('change', async e => {
+  const id = e.target.dataset?.doneimg; if (!id) return;
+  const q = data.quests.find(x => x.id === id); if (!q || q.done) return;
+  const doneImg = await upload(e.target.files[0]); if (!doneImg) return;
+  store.update('quests', id, { done: true, doneAt: Date.now(), doneImg }); spawnNext(q); missionPassed(q);
+});
+
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab],[data-filter],[data-act],[data-setup]');
   if (!t || t.closest('.sheet')) return;
@@ -591,7 +626,7 @@ document.addEventListener('click', e => {
     case 'tpl': return saveTpl(q);
     case 'pyes': return store.update('quests', id, { due: q.prop.due, prop: null });
     case 'pno': return store.update('quests', id, { prop: null });
-    case 'undo': return store.update('quests', id, { done: false, doneAt: null });
+    case 'undo': delImg(q.doneImg); return store.update('quests', id, { done: false, doneAt: null, ...(q.doneImg ? { doneImg: null } : {}) });
     case 'edit': return questForm(q);
     case 'need': return itemForm();
     case 'additem': return itemForm(q);
@@ -602,6 +637,7 @@ document.addEventListener('click', e => {
     }
     case 'del': if (confirm('Ta bort uppdraget?')) {
       store.remove('quests', id);
+      delImg(q.img); delImg(q.doneImg);
       commentsOf(id).forEach(c => store.remove('comments', c.id));
       localStorage.removeItem(readKey(id));
     } return;

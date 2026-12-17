@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:rules": "firebase emulators:exec --only firestore --project sq-test 'node --test tests/rules.test.mjs'"
+    "test:rules": "firebase emulators:exec --only firestore,storage --project sq-test 'node --test tests/rules.test.mjs'"
   },
   "dependencies": {
     "firebase": "^10.12.2"
