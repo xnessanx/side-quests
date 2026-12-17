@@ -87,3 +87,12 @@ test('kommentarer: medlem läser, by == uid, 1–500 tecken, ingen update', asyn
   await assertFails(updateDoc(c('a', 'c1'), { text: 'Ändrad' }));
   await assertSucceeds(deleteDoc(c('b', 'c1')));
 });
+
+test('tokens: bara egen token', async () => {
+  await create(); await join('b');
+  const t = (u, id) => doc(db(u), `households/${HH}/tokens/${id}`);
+  await assertSucceeds(setDoc(t('a', 'a'), { token: 'x', at: 1 }));
+  await assertFails(setDoc(t('a', 'b'), { token: 'x', at: 1 }));
+  await assertFails(getDoc(t('b', 'a')));
+  await assertFails(setDoc(t('x', 'x'), { token: 'x', at: 1 }));
+});

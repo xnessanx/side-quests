@@ -1,6 +1,6 @@
 // Side Quests — uppdrag & önskelista för två, synkat via Firebase Firestore.
 import './style.css';
-import { hasCloud, fb } from './firebase.js';
+import { hasCloud, fb, enablePush } from './firebase.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -323,6 +323,21 @@ function renderWishes() {
       : (theirs.length ? theirs.map(w => card(w, false)).join('') : `<div class="empty"><div class="title">INGA ÖNSKNINGAR</div>${esc(nameOf(them))} har inte lagt till något än.</div>`)}`;
 }
 
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+function pushCard() {
+  const perm = window.Notification?.permission;
+  return `<div class="card m-b">
+    <h3>🔔 Notiser</h3>
+    ${perm === 'granted' && localStorage.getItem('sq-push') ? '<p class="small">✅ Pushnotiser är på för den här telefonen.</p>' : ''}
+    ${isIOS && !standalone ? `<p class="small">På iPhone krävs iOS 16.4 eller senare, och appen måste ligga på hemskärmen:
+      tryck på <b>Dela</b> (rutan med pilen) → <b>Lägg till på hemskärmen</b>, och öppna sedan Side Quests från ikonen.</p>` : `
+    <p class="small">Få notis när du får ett uppdrag, en kommentar, när något blir klart och vid påminnelser – även när appen är stängd.</p>
+    <button class="btn" data-act="push">${perm === 'granted' ? 'Förnya notiser' : 'Slå på notiser'}</button>`}
+    ${perm === 'denied' ? '<p class="small">Notiser är blockerade. Tillåt dem i webbläsarens/telefonens inställningar.</p>' : ''}
+  </div>`;
+}
+
 function renderSettings() {
   const m = data.meta, full = (m.members || []).length >= 2;
   return `
@@ -336,6 +351,7 @@ function renderSettings() {
     ${full ? `<div class="actions"><button class="btn ghost" data-act="lock">${m.locked ? 'Lås upp' : '🔒 Lås hushållet'}</button></div>` : ''}
     <p class="small">${store?.mode === 'cloud' ? '🟢 Synkas via molnet' : '🟠 DEMO-läge: sparas bara på den här telefonen. Fyll i VITE_FIREBASE_* (se .env.example) för synk.'}</p>
   </div>
+  ${pushCard()}
   <div class="card">
     <h3>Profil</h3>
     <label>Ditt namn</label><input id="s-name" maxlength="40" value="${esc(profile.name)}">
@@ -482,6 +498,11 @@ document.addEventListener('click', e => {
       const text = `Gå med i vårt hushåll i Side Quests! Kod: ${fmtCode(profile.hh)}\n${location.origin}`;
       return navigator.share ? navigator.share({ text }).catch(() => {}) : navigator.clipboard?.writeText(text).then(() => toast('Kopierat!'));
     }
+    case 'push':
+      if (store?.mode !== 'cloud') { askNotify(); return toast('Push kräver molnläge – påminnelser fungerar när appen är öppen'); }
+      return enablePush(profile.hh, d => d.title && toast('🔔 ' + d.title))
+        .then(() => { localStorage.setItem('sq-push', 1); toast('🔔 Notiser på'); render(); })
+        .catch(e => toast(e.message === 'denied' ? 'Notiser nekades' : 'Push stöds inte här'));
     case 'lock': return store.setLocked(!data.meta.locked).catch(() => toast('Kunde inte ändra låset'));
     case 'savename': {
       profile.name = $('#s-name').value.trim().slice(0, 40) || profile.name; saveProfile();

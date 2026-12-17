@@ -23,3 +23,10 @@ self.addEventListener('notificationclick', e => {
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     .then(cs => cs.find(c => 'focus' in c)?.focus() || self.clients.openWindow('/')));
 });
+
+// Push från Cloud Functions (data-meddelanden: title, body, tag).
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data?.json()?.data || {}; } catch {}
+  e.waitUntil(self.registration.showNotification(d.title || 'Side Quests', { body: d.body || '', icon: '/icon.svg', tag: d.tag }));
+});

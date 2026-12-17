@@ -26,3 +26,19 @@ export function fb() {
   })();
   return ready;
 }
+
+// Pushnotiser via FCM. Sparar token i households/{hh}/tokens/{uid}. Kräver VITE_FIREBASE_VAPID_KEY.
+export async function enablePush(hh, onFg) {
+  const m = await import('firebase/messaging');
+  if (!env.VITE_FIREBASE_VAPID_KEY || !(await m.isSupported())) throw new Error('unsupported');
+  if (await Notification.requestPermission() !== 'granted') throw new Error('denied');
+  const { fs, db, uid } = await fb();
+  const messaging = m.getMessaging();
+  const token = await m.getToken(messaging, {
+    vapidKey: env.VITE_FIREBASE_VAPID_KEY,
+    serviceWorkerRegistration: await navigator.serviceWorker.ready,
+  });
+  await fs.setDoc(fs.doc(db, 'households', hh, 'tokens', uid), { token, at: Date.now() });
+  m.onMessage(messaging, p => onFg?.(p.data || {}));
+  return token;
+}
