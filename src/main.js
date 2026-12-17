@@ -422,6 +422,13 @@ function renderQuests() {
     `<div class="empty"><div class="title">${empty[0]}</div>${empty[1]}</div>`);
 }
 
+const OCC = { fodd: '🎂 Födelsedag', jul: '🎄 Jul', ars: '💍 Årsdag', namn: '🌸 Namnsdag', annat: '✨ Annat' };
+const PRIO = { 3: '🔥 Måste ha', 2: '⭐ Gärna', 1: '💭 Kanske' };
+let wocc = '';
+const wurl = l => /^https?:/i.test(l) ? l : 'https://' + l;
+const domain = l => { try { return new URL(wurl(l)).hostname.replace(/^www\./, ''); } catch { return 'Länk'; } };
+const wsort = (a, b) => (b.prio || 2) - (a.prio || 2) || (b.created || 0) - (a.created || 0);
+
 function renderWishes() {
   const them = partnerId();
   const card = (w, own) => `
@@ -430,7 +437,7 @@ function renderWishes() {
     <div class="card ${!own && data.purchases[w.id] ? 'done' : ''}">
       <div class="head"><div class="letter">${esc(nameOf(w.owner)[0] || '?').toUpperCase()}</div><h3>${esc(w.title)}</h3></div>
       ${w.note ? `<p class="desc">${esc(w.note)}</p>` : ''}
-      ${w.link || w.price ? `<div class="meta">${w.price ? `<span>💰 ${esc(w.price)}</span>` : ''}${w.link ? `<span>🔗 <a target="_blank" rel="noopener" href="${esc(/^https?:/.test(w.link) ? w.link : 'https://' + w.link)}">Länk</a></span>` : ''}</div>` : ''}
+      ${w.link || w.price || w.occ || w.prio ? `<div class="meta">${w.prio ? `<span>${PRIO[w.prio]}</span>` : ''}${w.occ ? `<span>${OCC[w.occ] || ''}</span>` : ''}${w.price ? `<span>💰 ${esc(w.price)}</span>` : ''}${w.link ? `<span>🔗 <a target="_blank" rel="noopener" href="${esc(wurl(w.link))}">${esc(domain(w.link))}</a></span>` : ''}</div>` : ''}
       <div class="actions">
         ${own
           ? `<button class="btn ghost" data-act="wedit" data-id="${w.id}">Ändra</button><button class="btn ghost" data-act="wdel" data-id="${w.id}">Ta bort</button>`
@@ -438,11 +445,17 @@ function renderWishes() {
       </div>
     </div>
   </div>`;
-  const theirs = data.wishes.filter(w => w.owner === them);
-  const mine = data.wishes.filter(w => w.owner === me());
+  const who = filter === 'w-me' ? me() : them;
+  const all = data.wishes.filter(w => w.owner === who);
+  const used = Object.keys(OCC).filter(k => all.some(w => w.occ === k));
+  if (!used.includes(wocc)) wocc = '';
+  const pick = l => l.filter(w => !wocc || w.occ === wocc).sort(wsort);
+  const theirs = filter === 'w-me' ? [] : pick(all), mine = filter === 'w-me' ? pick(all) : [];
+  const occBar = used.length ? `<div class="chips m-b">${[['', 'Alla'], ...used.map(k => [k, OCC[k]])].map(([k, n]) =>
+    `<button type="button" data-act="wocc" data-id="${k}" class="${k === wocc ? 'on' : ''}">${n}</button>`).join('')}</div>` : '';
   return `
     <div class="seg"><button data-filter="w-them" class="${filter !== 'w-me' ? 'on' : ''}">${esc(nameOf(them))}s lista</button><button data-filter="w-me" class="${filter === 'w-me' ? 'on' : ''}">Min lista</button></div>
-    ${filter === 'w-me'
+    ${occBar}${filter === 'w-me'
       ? (mine.length ? `<p class="small hint">Du ser aldrig om något är köpt – det är en överraskning 🤫</p>` + mine.map(w => card(w, true)).join('') : `<div class="empty"><div class="title">TOM LISTA</div>Tryck + och lägg till saker du önskar dig.</div>`)
       : (theirs.length ? theirs.map(w => card(w, false)).join('') : `<div class="empty"><div class="title">INGA ÖNSKNINGAR</div>${esc(nameOf(them))} har inte lagt till något än.</div>`)}`;
 }
@@ -661,9 +674,12 @@ function wishForm(w = {}) {
     <label>Vad önskar du dig?</label><input name="title" required maxlength="60" value="${esc(w.title)}">
     <label>Länk</label><input name="link" type="url" inputmode="url" placeholder="https://" value="${esc(w.link)}">
     <div class="row"><div><label>Pris</label><input name="price" placeholder="299 kr" value="${esc(w.price)}"></div></div>
+    <label>Hur gärna?</label>${chips('prio', [[3, PRIO[3]], [2, PRIO[2]], [1, PRIO[1]]], w.prio || 2)}
+    <label>Tillfälle</label>${chips('occ', [['', 'Inget'], ...Object.entries(OCC)], w.occ || '')}
     <label>Anteckning</label><textarea name="note" placeholder="Storlek, färg…">${esc(w.note)}</textarea>
   `, f => {
     const o = Object.fromEntries(f);
+    o.prio = +o.prio || null; o.occ = o.occ || null;
     if (w.id) store.update('wishes', w.id, o);
     else store.add('wishes', { ...o, owner: me(), created: Date.now() });
   });
@@ -737,6 +753,7 @@ document.addEventListener('click', e => {
     case 'comments': return openThread(q);
     case 'wedit': return wishForm(w);
     case 'wdel': if (confirm('Ta bort önskningen?')) store.remove('wishes', id); return;
+    case 'wocc': wocc = id; return render();
     case 'buy': return store.setBought(id, !data.purchases[id]);
     case 'share': {
       const text = `Gå med i vårt hushåll i Side Quests! Kod: ${fmtCode(profile.hh)}\n${location.origin}`;
