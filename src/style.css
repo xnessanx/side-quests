@@ -243,3 +243,12 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
 .small.ok { color: var(--green); }
 .btn.small { font-size: 17px; padding: 8px 12px; color: var(--on-pink); }
 .btn.ghost.small { color: var(--muted); }
+
+/* Adressökning */
+.locrow { display: flex; gap: 8px; }
+.locrow input { flex: 1; }
+.locrow .btn { flex: none; width: 48px; padding: 0; font-size: 20px; }
+.geores { display: grid; gap: 6px; margin-top: 6px; }
+.geores:empty { display: none; }
+.geores button { text-align: left; background: var(--navy2); color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 10px; min-height: 44px; font-size: 14px; }
+.geores .small { margin: 0; }
