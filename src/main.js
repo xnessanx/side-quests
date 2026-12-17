@@ -29,13 +29,13 @@ const normCode = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
 const fmtCode = c => c.match(/.{1,4}/g)?.join('-') ?? c;
 
 // ---------- Datalager ----------
-let data = { quests: [], wishes: [], comments: [], templates: [], purchases: {}, meta: {} };
+let data = { quests: [], wishes: [], comments: [], templates: [], rewards: [], redeemed: [], purchases: {}, meta: {} };
 let store = null;
 
 function localStore(hh) {
   const key = 'sq-data-' + hh;
   const me = profile.uid || 'me-' + uid();
-  const read = () => ({ quests: [], wishes: [], comments: [], templates: [], purchases: {}, meta: {}, ...JSON.parse(localStorage.getItem(key) || '{}') });
+  const read = () => ({ quests: [], wishes: [], comments: [], templates: [], rewards: [], redeemed: [], purchases: {}, meta: {}, ...JSON.parse(localStorage.getItem(key) || '{}') });
   const write = d => { localStorage.setItem(key, JSON.stringify(d)); emit(); };
   let cb = () => {};
   const emit = () => cb(read());
@@ -77,9 +77,9 @@ async function firebaseStore(hh) {
       await fs.updateDoc(root, { members: fs.arrayUnion(me), ['names.' + me]: name });
     },
     subscribe(f) {
-      const d = { quests: [], wishes: [], comments: [], templates: [], purchases: {}, meta: {} };
-      const push = () => f({ ...d, quests: [...d.quests], wishes: [...d.wishes], comments: [...d.comments], templates: [...d.templates] });
-      for (const k of ['quests', 'wishes', 'comments', 'templates'])
+      const d = { quests: [], wishes: [], comments: [], templates: [], rewards: [], redeemed: [], purchases: {}, meta: {} };
+      const push = () => f({ ...d, quests: [...d.quests], wishes: [...d.wishes], comments: [...d.comments], templates: [...d.templates], rewards: [...d.rewards], redeemed: [...d.redeemed] });
+      for (const k of ['quests', 'wishes', 'comments', 'templates', 'rewards', 'redeemed'])
         fs.onSnapshot(col(k), s => { d[k] = s.docs.map(x => ({ id: x.id, ...x.data() })); push(); });
       fs.onSnapshot(fs.query(col('purchases'), fs.where('viewer', '==', me)),
         s => { d.purchases = Object.fromEntries(s.docs.map(x => [x.id, true])); push(); });
@@ -206,6 +206,10 @@ const me = () => profile.uid;
 const isMine = q => (q.to === me() || q.to === 'both') && (!q.takenBy || q.takenBy === me());
 const isFree = q => q.kind === 'free';
 const pts = q => (+q.reward || 1) + (isFree(q) ? 1 : 0);
+// A6: vem tjänade ♥ på ett klart uppdrag. Gamla 'both' utan doneBy/takenBy räknas båda.
+const earned = (q, u) => q.done && (q.doneBy ? q.doneBy === u : q.to === 'both' ? !q.takenBy || q.takenBy === u : q.to === u);
+const balance = u => data.quests.filter(q => earned(q, u)).reduce((s, q) => s + pts(q), 0)
+  - data.redeemed.filter(r => r.by === u).reduce((s, r) => s + (+r.cost || 0), 0);
 const partnerId = () => (data.meta.members || []).find(u => u !== me()) || (store?.mode === 'demo' ? 'demo-partner' : null);
 const nameOf = u => data.meta.names?.[u] || (u === me() ? profile.name : 'Partner');
 
@@ -226,12 +230,13 @@ function dueLabel(d) {
 // ---------- Render ----------
 function render() {
   if (!profile) return renderSetup();
-  const hearts = data.quests.filter(q => q.done && isMine(q)).reduce((s, q) => s + pts(q), 0);
+  const hearts = balance(me());
   const open = data.quests.filter(q => !q.done && isMine(q)).length;
 
   let body = '';
   if (tab === 'quests') body = renderQuests();
   else if (tab === 'wishes') body = renderWishes();
+  else if (tab === 'rewards') body = renderRewards();
   else body = renderSettings();
 
   $('#app').innerHTML = `
@@ -242,7 +247,7 @@ function render() {
     ${body}
     ${tab !== 'settings' ? `<button class="fab" data-act="new">+</button>` : ''}
     <nav class="tabs">
-      ${[['quests', '📍', 'Uppdrag'], ['wishes', '🎁', 'Önskelista'], ['settings', '⚙️', 'Hushåll']]
+      ${[['quests', '📍', 'Uppdrag'], ['wishes', '🎁', 'Önskelista'], ['rewards', '🏆', 'Belöningar'], ['settings', '⚙️', 'Hushåll']]
         .map(([k, i, n]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}"><span class="i">${i}</span>${n}</button>`).join('')}
     </nav>`;
   showImgs();
@@ -430,6 +435,51 @@ function pushCard() {
   </div>`;
 }
 
+// ---------- Belöningar, streak, vecka (A6) ----------
+const dayKey = ms => ymd(new Date(ms));
+function streak(u) {
+  const days = new Set(data.quests.filter(q => earned(q, u) && q.doneAt).map(q => dayKey(q.doneAt)));
+  const d = new Date(); if (!days.has(ymd(d))) d.setDate(d.getDate() - 1);
+  let n = 0; while (days.has(ymd(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function weekStats(u) {
+  const mon = new Date(); mon.setHours(0, 0, 0, 0); mon.setDate(mon.getDate() - (mon.getDay() + 6) % 7);
+  const qs = data.quests.filter(q => earned(q, u) && q.doneAt >= mon.getTime());
+  const cats = {}; qs.forEach(q => { cats[q.cat || 'hem'] = (cats[q.cat || 'hem'] || 0) + 1; });
+  const top = Object.entries(cats).sort((a, b) => b[1] - a[1])[0];
+  return { n: qs.length, hearts: qs.reduce((s, q) => s + pts(q), 0), top: top && CATS[top[0]] };
+}
+function renderRewards() {
+  const people = [me(), partnerId()].filter(Boolean);
+  const bal = balance(me());
+  const hist = [...data.redeemed].sort((a, b) => b.at - a.at).slice(0, 20);
+  return `
+  <div class="card m-b">
+    <h3>Den här veckan</h3>
+    ${people.map(u => { const w = weekStats(u), st = streak(u); return `<p class="desc"><b>${esc(nameOf(u))}</b>: ${w.n} klara · +${w.hearts} ♥${w.top ? ` · mest ${w.top.i} ${w.top.n}` : ''} · 🔥 ${st} ${st === 1 ? 'dag' : 'dagar'} i rad · saldo ${balance(u)} ♥</p>`; }).join('')}
+  </div>
+  <div class="card m-b">
+    <h3>Butik</h3>
+    <p class="small">Ditt saldo: <b>${bal} ♥</b>. Lägg till belöningar med +.</p>
+    ${data.rewards.length ? data.rewards.map(r => `<div class="reward"><span>${esc(r.title)} <b>${r.cost} ♥</b></span>
+      <span><button class="btn small" data-act="redeem" data-id="${r.id}" ${bal < r.cost ? 'disabled' : ''}>Lös in</button>
+      ${r.by === me() ? `<button class="btn ghost small" data-act="rwedit" data-id="${r.id}">Ändra</button>` : ''}
+      <button class="btn ghost small" data-act="rwdel" data-id="${r.id}" aria-label="Ta bort belöning">✕</button></span></div>`).join('')
+      : '<p class="small">Inga belöningar än. Ex: "Frukost på sängen – 10 ♥".</p>'}
+  </div>
+  ${hist.length ? `<div class="card"><h3>Inlöst</h3>${hist.map(r => `<div class="reward"><span>${esc(nameOf(r.by))}: ${esc(r.title)} (−${r.cost} ♥) <span class="small">${new Date(r.at).toLocaleDateString('sv-SE')}</span></span>
+    ${r.by === me() ? `<button class="btn ghost small" data-act="rdundo" data-id="${r.id}">Ångra</button>` : ''}</div>`).join('')}</div>` : ''}`;
+}
+function rewardForm(r = {}) {
+  sheet(`<h2>${r.id ? 'Ändra belöning' : 'Ny belöning'}</h2>
+    <label>Belöning</label><input name="title" required maxlength="60" placeholder="Frukost på sängen" value="${esc(r.title)}">
+    <label>Kostar (♥)</label><input name="cost" type="number" required min="1" max="99" value="${r.cost || 10}">`, f => {
+    const o = { title: f.get('title').trim(), cost: Math.min(99, Math.max(1, Math.round(+f.get('cost')))) };
+    if (r.id) store.update('rewards', r.id, o); else store.add('rewards', { ...o, by: me(), created: Date.now() });
+  });
+}
+
 function renderSettings() {
   const m = data.meta, full = (m.members || []).length >= 2;
   return `
@@ -598,7 +648,7 @@ document.addEventListener('change', async e => {
   const id = e.target.dataset?.doneimg; if (!id) return;
   const q = data.quests.find(x => x.id === id); if (!q || q.done) return;
   const doneImg = await upload(e.target.files[0]); if (!doneImg) return;
-  store.update('quests', id, { done: true, doneAt: Date.now(), doneImg }); spawnNext(q); missionPassed(q);
+  store.update('quests', id, { done: true, doneAt: Date.now(), doneBy: me(), doneImg }); spawnNext(q); missionPassed(q);
 });
 
 document.addEventListener('click', e => {
@@ -618,15 +668,21 @@ document.addEventListener('click', e => {
   const id = t.dataset.id;
   const q = data.quests.find(x => x.id === id), w = data.wishes.find(x => x.id === id);
   switch (t.dataset.act) {
-    case 'new': return tab === 'wishes' ? wishForm() : questForm();
-    case 'done': store.update('quests', id, { done: true, doneAt: Date.now() }); spawnNext(q); return missionPassed(q);
+    case 'new': return tab === 'wishes' ? wishForm() : tab === 'rewards' ? rewardForm() : questForm();
+    case 'redeem': { const r = data.rewards.find(x => x.id === id); if (!r || balance(me()) < r.cost) return toast('Inte tillräckligt med ♥');
+      if (!confirm(`Lös in "${r.title}" för ${r.cost} ♥?`)) return;
+      store.add('redeemed', { reward: r.id, title: r.title, cost: r.cost, by: me(), at: Date.now() }); return toast('🏆 Inlöst!'); }
+    case 'rwedit': return rewardForm(data.rewards.find(x => x.id === id));
+    case 'rwdel': if (confirm('Ta bort belöningen?')) store.remove('rewards', id); return;
+    case 'rdundo': if (confirm('Ångra inlösen?')) store.remove('redeemed', id); return;
+    case 'done': store.update('quests', id, { done: true, doneAt: Date.now(), doneBy: me() }); spawnNext(q); return missionPassed(q);
     case 'take': return store.update('quests', id, { status: 'taken', takenBy: me() });
     case 'drop': return store.update('quests', id, { status: 'new', takenBy: null });
     case 'prop': return propForm(q);
     case 'tpl': return saveTpl(q);
     case 'pyes': return store.update('quests', id, { due: q.prop.due, prop: null });
     case 'pno': return store.update('quests', id, { prop: null });
-    case 'undo': delImg(q.doneImg); return store.update('quests', id, { done: false, doneAt: null, ...(q.doneImg ? { doneImg: null } : {}) });
+    case 'undo': delImg(q.doneImg); return store.update('quests', id, { done: false, doneAt: null, doneBy: null, ...(q.doneImg ? { doneImg: null } : {}) });
     case 'edit': return questForm(q);
     case 'need': return itemForm();
     case 'additem': return itemForm(q);
