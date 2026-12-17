@@ -24,8 +24,8 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Storage är **inte deployad**: aktivera Storage i konsolen + `firebase deploy --only storage` (se README).
 - **Firebase uppsatt:** projekt `side-quests-56792` (Spark). Config hårdkodad i `src/firebase.js` (env skriver över, `VITE_DEMO=1` = demo), `.firebaserc` pekar på projektet. Auth: Email/Password + Google påslagna i konsolen – appen använder **anonym** auth, så Anonymous måste också slås på. Storage avstängt (kräver Blaze) → bilduppladdning (A5) fungerar inte under testperioden. Testning lokalt på localhost, Netlify ej uppsatt. Firestore-rules måste deployas: `npx firebase deploy --only firestore`.
 - Bildfunktionen (A5) ignoreras tills vidare enligt användaren.
-- Spår B pågår. Klart: **B1** (PR #21).
-- **Nästa: B2** (uppdragskortet). Spår B kan göras med Sonnet.
+- Spår B pågår. Klart: **B1** (PR #21), **B2** (PR #22).
+- **Nästa: B3** (formuläret). Spår B kan göras med Sonnet.
 
 ## Struktur
 - `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`, A5: `uploadImg(hh, blob)→path`, `imgUrl(path)` (cachad download-URL), `delImg(path)`, `shrink(file)`).
@@ -185,11 +185,16 @@ Nuvarande stil: GTA-inspirerad karta som bakgrund (genererad SVG i `drawMap()`),
 - "Idag" som startvy: försenat (rött) överst, sedan idag, sedan "om du hinner".
 </details>
 
-### B2. Uppdragskortet
+### B2. Uppdragskortet ✅ KLAR
+- Gjort: kortet är kompakt som standard: rubrik är `button.head` (`data-act="open"`, `aria-expanded`, ▾/▴) + `.tags` (chips `.tag`: status Ny/🙋/✓ Klar, → mottagare, Måste/Om du hinner, ⏱ deadline (`.late` rött, `.today` rosa), ♥, 🔁, 🛒 x/y, 💬 n) + förslag (`prop`) + ✓ Klart. Expanderat (`openQ` Set, nollställs inte vid render) visar beskrivning, bilder, meta, rader och alla knappar. Svep på `.quest[data-q]` (touch): höger > 80 px = klart, vänster = ta/släpp; bara egna öppna, ej dolda. Transform sätts på `.card` (`.quest` har `animation: drop` som skriver över). Playwright: kort syns med `.card .head`, expanderade knappar under `.card.open .actions`.
+
+<details><summary>Ursprunglig plan</summary>
+
 - Tydligare hierarki: titel, mottagare, typ, deadline-chip, ♥.
 - Kompakt läge i listan, expandera för beskrivning, inköpslista, kommentarer och påminnelse.
 - Svep: höger = klart, vänster = ta/skjut upp (valfritt).
 - Status-chips (Ny / Jag tar den / Klar) när A3 finns.
+</details>
 
 ### B3. Formulär (`questForm`)
 - Idag långt. Dela i "snabbt" (titel, till, typ) + "Mer" (beskrivning, kategori, datum, belöning, plats, påminnelse, återkommande, bild).
