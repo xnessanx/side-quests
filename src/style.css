@@ -178,3 +178,9 @@ nav.tabs button { min-width: 0; }
 .quest .card { transition: transform .15s, border-color .15s; }
 .quest.sw-r .card { border-top-color: var(--green); }
 .quest.sw-l .card { border-top-color: var(--pink-soft); }
+
+/* B3: formulär */
+.sheet .hide { display: none; }
+.sheet details.more { margin-top: 14px; border-top: 1px solid rgba(255,255,255,.12); padding-top: 6px; }
+.sheet details.more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--pink-soft); font-size: 14px; }
+.sheet .remx > div, .sheet .remx .chips { margin-top: 6px; }
