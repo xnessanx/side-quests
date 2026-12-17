@@ -50,7 +50,8 @@ html, body { margin: 0; height: 100%; background: #b9c3e6; color: var(--text); f
 .card .desc { margin: 4px 0 0; font-size: 14px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .card .meta { display: flex; flex-wrap: wrap; gap: 6px 14px; border-top: 1px solid rgba(255,255,255,.12); margin-top: 10px; padding-top: 8px; font-size: 13px; color: var(--muted); }
 .card .meta a { color: var(--pink-soft); }
-.card .actions { display: flex; gap: 8px; margin-top: 10px; }
+.card .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.card .actions .btn { white-space: nowrap; }
 .card.done { opacity: .55; border-top-color: var(--green); }
 .card.done h3 { text-decoration: line-through; }
 
@@ -158,3 +159,22 @@ h2.sect.late span { background: #ff6b6b; }
 h2.sect.free span { background: var(--pink-soft); }
 button.link { background: none; border: 0; padding: 0; color: var(--pink-soft); text-decoration: underline; font: inherit; }
 nav.tabs button { min-width: 0; }
+
+/* B2: uppdragskort */
+.card .head { width: 100%; background: none; border: 0; padding: 0; color: inherit; text-align: left; cursor: pointer; min-height: 44px; }
+.card .head h3 { flex: 1; }
+.card .chev { flex: none; color: var(--muted); font-size: 18px; }
+.card .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tag { font-size: 12px; line-height: 1; padding: 4px 7px; border-radius: 10px; background: var(--navy2); color: var(--text); border: 1px solid rgba(255,255,255,.15); white-space: nowrap; }
+.tag.kind.must { background: var(--pink); color: var(--navy); border-color: var(--pink); }
+.tag.new { background: var(--pink-soft); color: var(--navy); border-color: var(--pink-soft); }
+.tag.on { border-color: var(--pink); color: var(--pink-soft); }
+.tag.ok { border-color: var(--green); color: var(--green); }
+.tag.heart { color: var(--pink); }
+.tag.due.today { border-color: var(--pink); color: var(--pink); }
+.tag.due.late { background: #e5484d; border-color: #e5484d; color: #fff; }
+.card.open .appr { margin-top: 10px; }
+.quest { touch-action: pan-y; }
+.quest .card { transition: transform .15s, border-color .15s; }
+.quest.sw-r .card { border-top-color: var(--green); }
+.quest.sw-l .card { border-top-color: var(--pink-soft); }
