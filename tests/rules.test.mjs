@@ -244,3 +244,15 @@ test('hemligt uppdrag: bara skaparen läser före reveal', async () => {
   await assertFails(setDoc(doc(db('a'), 'households', HH, 'quests', 's6'), { title: 'x', from: 'a', to: 'b', done: false, sec: 'ja' }));
   await assertSucceeds(deleteDoc(ref('b', 's1')));
 });
+
+test('önskelista: occ i listan, prio 1–3', async () => {
+  await create(); await join('b');
+  const w = id => doc(db('a'), `households/${HH}/wishes/${id}`);
+  await assertSucceeds(setDoc(w('o1'), { title: 'Bok', owner: 'a', occ: 'jul', prio: 3 }));
+  await assertSucceeds(setDoc(w('o2'), { title: 'Bok', owner: 'a', occ: null, prio: null }));
+  await assertFails(setDoc(w('o3'), { title: 'Bok', owner: 'a', occ: 'påsk' }));
+  await assertFails(setDoc(w('o4'), { title: 'Bok', owner: 'a', prio: 4 }));
+  await assertFails(setDoc(w('o5'), { title: 'Bok', owner: 'a', prio: '2' }));
+  await assertSucceeds(updateDoc(w('o1'), { prio: 1, occ: 'fodd' }));
+  await assertFails(updateDoc(doc(db('b'), `households/${HH}/wishes/o1`), { prio: 2 }));
+});

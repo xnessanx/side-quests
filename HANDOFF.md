@@ -20,11 +20,11 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Fas 1 klar: Vite, PWA, Netlify, anonym auth, hushåll, rules, rules-tester.
 - Fas 2 klar (PR #2, #4–#8): mottagare Mig/Partner/Båda, typ Måste/Om du hinner, kategori Hämta/lämna, inköpslista, kommentarer, påminnelser, push (FCM + `functions/`).
 - Push är **inte deployad**: kräver VAPID-nyckel (`VITE_FIREBASE_VAPID_KEY`), Blaze-plan och `firebase deploy --only firestore,functions` (se README).
-- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13), **A5** (PR #14), **A6** (PR #15), **A7** (PR #17).
+- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13), **A5** (PR #14), **A6** (PR #15), **A7** (PR #17), **A8** (PR #18).
 - Storage är **inte deployad**: aktivera Storage i konsolen + `firebase deploy --only storage` (se README).
 - **Firebase uppsatt:** projekt `side-quests-56792` (Spark). Config hårdkodad i `src/firebase.js` (env skriver över, `VITE_DEMO=1` = demo), `.firebaserc` pekar på projektet. Auth: Email/Password + Google påslagna i konsolen – appen använder **anonym** auth, så Anonymous måste också slås på. Storage avstängt (kräver Blaze) → bilduppladdning (A5) fungerar inte under testperioden. Testning lokalt på localhost, Netlify ej uppsatt. Firestore-rules måste deployas: `npx firebase deploy --only firestore`.
 - Bildfunktionen (A5) ignoreras tills vidare enligt användaren.
-- **Nästa: A8** (önskelista utökad).
+- **Nästa: A9** (kalender och karta).
 
 ## Struktur
 - `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`, A5: `uploadImg(hh, blob)→path`, `imgUrl(path)` (cachad download-URL), `delImg(path)`, `shrink(file)`).
@@ -54,7 +54,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
   - `validQuest` har ingen `hasOnly` → nya fält ok, men lägg till validering för dem.
 - `households/{h}/comments/{id}`: `{ q, by, text, at }` (hasOnly, by == uid, 1–500 tecken, ingen update, medlem får radera).
 - `households/{h}/tokens/{uid}`: `{ token, at }` (bara ägaren).
-- `households/{h}/wishes/{id}`: `{ title, link, price, note, owner, created }` (**hasOnly** – nya fält kräver rules-ändring).
+- `households/{h}/wishes/{id}`: `{ title, link, price, note, owner, created, occ?, prio? }` (**hasOnly** – nya fält kräver rules-ändring). `occ` ∈ fodd/jul/ars/namn/annat eller null, `prio` int 1–3 eller null (A8).
 - `households/{h}/quests` har även `sec?:bool` (A7). Hemlig quest har `title = '🎁 Hemligt uppdrag'`, `desc = ''`, kräver `due`, ej återkommande, inga rader från mall.
 - `households/{h}/secrets/{questId}`: `{ by, title, desc, reveal: Timestamp }` (hasOnly, by == uid; läs bara by eller efter reveal; update bara by; medlem raderar).
 - `households/{h}/templates/{id}`: `{ title, desc?, cat, kind, reward, items?:[string], list?, by, created }` (**hasOnly**, by == uid, ingen update, medlem raderar).
@@ -144,9 +144,14 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Tester för båda fallen.
 </details>
 
-### A8. Önskelista utökad (Fas 4)
+### A8. Önskelista utökad ✅ KLAR
+- Gjort: `OCC`, `PRIO` i main.js. Chips "Hur gärna?" + "Tillfälle" i `wishForm`. Kortet visar prio, tillfälle och domän (`domain(link)`) istället för "Länk" – ingen serverhämtning (Spark). Listan sorteras på prio, sedan nyast. Filter-chips per tillfälle (`wocc`, `data-act="wocc"`) visas bara om tillfällen finns. Rules + test.
+
+<details><summary>Ursprunglig plan</summary>
+
 - Nya fält `occ` (tillfälle) och `prio` (1–3). **Uppdatera `hasOnly` i `validWish`.**
 - Länkförhandsvisning kräver serverhämtning (CORS): callable Cloud Function som hämtar `og:title/og:image`, eller visa bara domän.
+</details>
 
 ### A9. Kalender och karta (Fas 4)
 - Kalender: ren klientvy från `due` (månadsrutnät). Ingen datamodell.
