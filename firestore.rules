@@ -75,7 +75,8 @@ service cloud.firestore {
             && (!('prop' in d) || d.prop == null || (d.prop is map
               && d.prop.keys().hasOnly(['due', 'by'])
               && d.prop.due is string && d.prop.due.size() <= 10))
-            && imgPath(d, 'img') && imgPath(d, 'doneImg');
+            && imgPath(d, 'img') && imgPath(d, 'doneImg')
+            && (!('doneBy' in d) || d.doneBy == null || d.doneBy in hhData(h).members);
         }
         // A5: bildfält = sökväg i Storage inom detta hushåll, eller null.
         function imgPath(d, k) {
@@ -84,7 +85,8 @@ service cloud.firestore {
         // A3: bara jag kan ta ett uppdrag (takenBy) eller lägga ett förslag (prop.by) i mitt namn.
         function ownMoves(nd, od) {
           return (nd.get('takenBy', null) == od.get('takenBy', null) || nd.get('takenBy', null) == null || nd.takenBy == uid())
-            && (nd.get('prop', null) == od.get('prop', null) || nd.get('prop', null) == null || nd.prop.by == uid());
+            && (nd.get('prop', null) == od.get('prop', null) || nd.get('prop', null) == null || nd.prop.by == uid())
+            && (nd.get('doneBy', null) == od.get('doneBy', null) || nd.get('doneBy', null) == null || nd.doneBy == uid());
         }
         allow read: if isMember(h);
         allow create: if isMember(h) && request.resource.data.from == uid() && validQuest(request.resource.data) && ownMoves(request.resource.data, {});
@@ -108,6 +110,26 @@ service cloud.firestore {
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500;
         allow delete: if isMember(h);
+      }
+
+      // A6: butik (belöningar) och inlösta. Saldot räknas på klienten.
+      function cost(d) { return d.cost is int && d.cost >= 1 && d.cost <= 99; }
+      match /rewards/{r} {
+        function validReward(d) {
+          return d.keys().hasOnly(['title', 'cost', 'by', 'created'])
+            && d.title is string && d.title.size() > 0 && d.title.size() <= 60 && cost(d);
+        }
+        allow read: if isMember(h);
+        allow create: if isMember(h) && request.resource.data.by == uid() && validReward(request.resource.data);
+        allow update: if isMember(h) && resource.data.by == uid() && request.resource.data.by == uid() && validReward(request.resource.data);
+        allow delete: if isMember(h);
+      }
+      match /redeemed/{r} {
+        allow read: if isMember(h);
+        allow create: if isMember(h) && request.resource.data.keys().hasOnly(['reward', 'title', 'cost', 'by', 'at'])
+          && request.resource.data.by == uid() && cost(request.resource.data)
+          && str(request.resource.data, 'reward', 40) && str(request.resource.data, 'title', 60);
+        allow delete: if isMember(h) && resource.data.by == uid();
       }
 
       match /wishes/{w} {

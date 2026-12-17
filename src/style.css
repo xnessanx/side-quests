@@ -126,3 +126,6 @@ label.day input { width: auto; margin: 0; }
 .card .qimg figcaption { font-size: 11px; color: var(--muted); margin-top: 2px; }
 .card .imgs .qimg:only-child { max-width: 100%; }
 label.btn { display: inline-flex; align-items: center; cursor: pointer; }
+.reward { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
+.reward:last-child { border-bottom: 0; }
+.btn[disabled] { opacity: .4; }

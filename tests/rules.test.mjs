@@ -190,3 +190,34 @@ test('storage: bara medlem, bara bild < 1 MB', async () => {
   await assertFails(st('x').ref(p).delete());
   await assertSucceeds(st('b').ref(p).delete());
 });
+
+test('belöningar och inlösen: i eget namn, cost 1–99', async () => {
+  await create(); await join('b');
+  const ref = (u, c, id) => doc(db(u), 'households', HH, c, id);
+  const r = { title: 'Frukost på sängen', cost: 10, by: 'a', created: 1 };
+  await assertSucceeds(setDoc(ref('a', 'rewards', 'r1'), r));
+  await assertFails(setDoc(ref('a', 'rewards', 'r2'), { ...r, by: 'b' }));
+  await assertFails(setDoc(ref('a', 'rewards', 'r3'), { ...r, cost: 0 }));
+  await assertFails(setDoc(ref('a', 'rewards', 'r4'), { ...r, x: 1 }));
+  await assertFails(updateDoc(ref('b', 'rewards', 'r1'), { cost: 1 }));
+  await assertSucceeds(updateDoc(ref('a', 'rewards', 'r1'), { cost: 12 }));
+  await assertFails(getDoc(ref('x', 'rewards', 'r1')));
+  const d = { reward: 'r1', title: 'Frukost', cost: 12, by: 'b', at: 1 };
+  await assertSucceeds(setDoc(ref('b', 'redeemed', 'd1'), d));
+  await assertFails(setDoc(ref('a', 'redeemed', 'd2'), d));
+  await assertFails(setDoc(ref('b', 'redeemed', 'd3'), { ...d, cost: 100 }));
+  await assertFails(updateDoc(ref('b', 'redeemed', 'd1'), { cost: 1 }));
+  await assertFails(deleteDoc(ref('a', 'redeemed', 'd1')));
+  await assertSucceeds(deleteDoc(ref('b', 'redeemed', 'd1')));
+  await assertSucceeds(deleteDoc(ref('b', 'rewards', 'r1')));
+});
+
+test('doneBy: bara i eget namn', async () => {
+  await create(); await join('b');
+  const ref = u => doc(db(u), 'households', HH, 'quests', 'db1');
+  await assertSucceeds(setDoc(ref('a'), { title: 'Disk', from: 'a', to: 'both', done: false }));
+  await assertFails(updateDoc(ref('a'), { done: true, doneBy: 'b' }));
+  await assertSucceeds(updateDoc(ref('b'), { done: true, doneBy: 'b' }));
+  await assertSucceeds(updateDoc(ref('a'), { title: 'Diska' }));
+  await assertSucceeds(updateDoc(ref('a'), { done: false, doneBy: null }));
+});

@@ -20,9 +20,9 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Fas 1 klar: Vite, PWA, Netlify, anonym auth, hushåll, rules, rules-tester.
 - Fas 2 klar (PR #2, #4–#8): mottagare Mig/Partner/Båda, typ Måste/Om du hinner, kategori Hämta/lämna, inköpslista, kommentarer, påminnelser, push (FCM + `functions/`).
 - Push är **inte deployad**: kräver VAPID-nyckel (`VITE_FIREBASE_VAPID_KEY`), Blaze-plan och `firebase deploy --only firestore,functions` (se README).
-- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13), **A5** (PR #14).
+- Spår A pågår. Klart: **A1** (PR #10), **A2** (PR #11), **A3** (PR #12), **A4** (PR #13), **A5** (PR #14), **A6** (PR #15).
 - Storage är **inte deployad**: aktivera Storage i konsolen + `firebase deploy --only storage` (se README).
-- **Nästa: A6** (belöningar, streak, vecka).
+- **Nästa: A7** (hemligt kärleksuppdrag).
 
 ## Struktur
 - `index.html`, `src/main.js` (~540 rader, hela appen, vanilla JS, render via template strings + `esc()`), `src/style.css` (~115 rader), `src/firebase.js` (`fb()` → `{fs, db, uid}`, `hasCloud()`, `enablePush(hh, onFg)`, A5: `uploadImg(hh, blob)→path`, `imgUrl(path)` (cachad download-URL), `delImg(path)`, `shrink(file)`).
@@ -31,9 +31,10 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Kommandon: `npm run build`, `npm run test:rules` (emulator firestore+storage; firebase-tools låst till v14 p.g.a. Java 21), `node --check functions/index.js`.
 
 ### main.js – viktiga delar
-- `data = { quests, wishes, comments, templates, purchases, meta }`. `store` = `localStore` (demo) eller `firebaseStore` (moln) med `enter, subscribe, add, put, update, remove, setName, setLocked, removeMember, setBought`. Ny samling → lägg i båda stores (default i `read()`, och i subscribe-loopen `['quests','wishes','comments','templates']`).
+- `data = { quests, wishes, comments, templates, rewards, redeemed, purchases, meta }`. `store` = `localStore` (demo) eller `firebaseStore` (moln) med `enter, subscribe, add, put, update, remove, setName, setLocked, removeMember, setBought`. Ny samling → lägg i båda stores (default i `data`, `read()`, cloud-`subscribe` `d` + `push()` + loop-listan).
 - Hjälpare: `me()`, `partnerId()`, `nameOf(uid)`, `isMine(q)`, `isFree(q)`, `pts(q)` (♥ = reward + 1 om frivilligt), `deadline(due)`, `localDT(ms)`, `commentsOf(qid)`, `unread(qid)`.
-- UI: `render()` → `renderQuests/renderWishes/renderSettings`. `questCard(q)`, `itemList(q)`, `pushCard()`.
+- A6: `earned(q,u)` (doneBy, annars to/takenBy), `balance(u)` (HUD ♥ = mitt saldo), `streak(u)`, `weekStats(u)`.
+- UI: `render()` → `renderQuests/renderWishes/renderRewards/renderSettings`. Flikar: Uppdrag, Önskelista, Belöningar, Hushåll. `questCard(q)`, `itemList(q)`, `pushCard()`.
 - `sheet(html, onSubmit, ok='Spara')`: bottom-sheet utanför `#app`; `onSubmit` returnerar `false` = stannar öppen. `chips(name, opts, val)` = chip-väljare + dolt fält.
 - Klick: `data-act` i `switch` längst ned. Klick inne i `.sheet` ignoreras av den globala hanteraren.
 - `notifyNew` (toast vid nytt uppdrag/kommentar), `checkReminders` (var 30 s, dedup `sq-rem-{hh}-{qid}-{at}`), `refreshThread` (live kommentarsheet).
@@ -45,6 +46,7 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
   - Även `rep?:{every:'day'|'week'|'2week'|'month', days?:[0-6]}`, `rot?:bool`, `ser?:string` (A2).
   - `status?:'new'|'taken'`, `takenBy?:uid|null`, `prop?:{due,by}|null` (A3). Rules: `ownMoves` = takenBy/prop.by får bara sättas till egen uid.
   - `to` = uid eller `'both'`. `kind` = `'must'|'free'`. `items` max 50, `rem` max 5. `remSent` skrivs av Cloud Function.
+  - `doneBy?:uid|null` (A6, sätts vid klart, ownMoves = bara egen uid).
   - `img?`, `doneImg?` = Storage-sökväg `households/{h}/img/{id}.jpg` eller null (A5, regex i `imgPath`).
   - `validQuest` har ingen `hasOnly` → nya fält ok, men lägg till validering för dem.
 - `households/{h}/comments/{id}`: `{ q, by, text, at }` (hasOnly, by == uid, 1–500 tecken, ingen update, medlem får radera).
@@ -52,6 +54,8 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - `households/{h}/wishes/{id}`: `{ title, link, price, note, owner, created }` (**hasOnly** – nya fält kräver rules-ändring).
 - `households/{h}/templates/{id}`: `{ title, desc?, cat, kind, reward, items?:[string], list?, by, created }` (**hasOnly**, by == uid, ingen update, medlem raderar).
 - `households/{h}/purchases/{wishId}`: `{ viewer, at }` – ägaren kan aldrig läsa.
+- `households/{h}/rewards/{id}`: `{ title, cost(1–99 int), by, created }` (hasOnly, ägaren ändrar, medlem raderar).
+- `households/{h}/redeemed/{id}`: `{ reward, title, cost, by, at }` (hasOnly, by == uid, ingen update, bara by raderar = ångra).
 - `CATS`: hem, handla, mat, arende, hamta, fix, karlek.
 
 ---
@@ -114,10 +118,15 @@ Privat PWA för två sambor. Båda är jämlika: skapar uppdrag till sig själv,
 - Demoläge: visa "kräver molnläge".
 </details>
 
-### A6. Belöningar, streak, vecka (Fas 4)
+### A6. Belöningar, streak, vecka ✅ KLAR
+- Gjort: flik 🏆 Belöningar: veckokort per person (klara, ♥, vanligaste kategori, 🔥 streak, saldo), butik (+ = ny belöning, Lös in disabled vid för lågt saldo, Ändra/✕), historik med Ångra. `doneBy` sätts vid klart. Saldo kan inte skyddas i rules (klientberäknat) – ok för två sambor.
+
+<details><summary>Ursprunglig plan</summary>
+
 - `households/{h}/rewards/{id}`: `{ title, cost, by }` (butik). `households/{h}/redeemed/{id}`: `{ reward, by, at, cost }`.
 - Saldo per person = intjänade ♥ (`pts` på klara uppdrag där personen var mottagare) − inlösta. Räknas på klienten.
 - Streak: dagar i rad med minst ett klart uppdrag (från `doneAt`). Veckosammanfattning: klara per person, ♥, vanligaste kategori.
+</details>
 
 ### A7. Hemligt kärleksuppdrag (Fas 4)
 - **Kan inte** döljas med ett fält – mottagaren kan läsa hela dokumentet. Lägg titel/beskrivning i `households/{h}/secrets/{questId}` med `allow read: if resource.data.by == uid() || request.time >= resource.data.reveal` (`reveal` = timestamp för deadline-dagen 00:00). Questen visar "🎁 Hemligt uppdrag" tills dess.
